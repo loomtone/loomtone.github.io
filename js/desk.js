@@ -14,6 +14,7 @@ if (window.DESK) {
   let tt = 0; const tell = m => { const e = document.getElementById('toast'); e.setAttribute('data-notx', ''); e.textContent = m; e.classList.add('on'); clearTimeout(tt); tt = setTimeout(() => { e.classList.remove('on'); e.removeAttribute('data-notx'); }, 3200); };
   const say = () => st.s === 'busy' ? t(5) : st.s === 'none' ? t(6) : st.s === 'load' ? t(7, st.p == null ? '' : st.p + '%') : st.s === 'error' ? t(8) : st.s === 'ready' ? t(0, st.v) : '';
   const bar = () => {
+    if (DESK.bar) return DESK.bar();   // Android 版有自己的更新面板
     let e = document.getElementById('upd'); if (st.s !== 'ready' || shut === st.v) { e?.remove(); return; }
     if (!e) { e = document.createElement('div'); e.id = 'upd'; e.setAttribute('role', 'status'); e.setAttribute('data-notx', ''); document.body.append(e); }
     if (e.dataset.k === LANG + st.v) return; e.dataset.k = LANG + st.v; e.replaceChildren(); const s = document.createElement('span'); s.textContent = t(0, st.v); e.append(s);
