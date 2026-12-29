@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><title>織音 Loomtone</title>
+<rect width="64" height="64" rx="15" fill="#2a44d9"/>
+<g fill="#fff"><rect x="11" y="18" width="10" height="32" rx="5"/><rect x="43" y="14" width="10" height="36" rx="5"/></g>
+<path d="M0 38C10 38 12 30 22 30S40 36 48 34 58 27 64 27" fill="none" stroke="#2a44d9" stroke-width="13"/>
+<path d="M0 38C10 38 12 30 22 30S40 36 48 34 58 27 64 27" fill="none" stroke="#ff9468" stroke-width="7"/>
+<rect x="24" y="6" width="16" height="52" fill="#2a44d9"/><rect x="27" y="8" width="10" height="48" rx="5" fill="#fff"/>
+</svg>

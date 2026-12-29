@@ -1,0 +1,106 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<title>織音 Loomtone</title>
+<meta name="description" content="織音 Loomtone：在瀏覽器裡編曲的線上音樂工作站。內建樂器、鼓組、循環素材與效果器，可以錄音，也能匯出 WAV、MP3、MIDI 與樂譜。免安裝、免登入。">
+<meta property="og:title" content="織音 Loomtone">
+<meta property="og:description" content="織音 Loomtone：在瀏覽器裡編曲的線上音樂工作站。內建樂器、鼓組、循環素材與效果器，可以錄音，也能匯出 WAV、MP3、MIDI 與樂譜。免安裝、免登入。">
+<meta property="og:type" content="website">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<link rel="icon" type="image/svg+xml" href="logo.svg">
+<style>@font-face{font-family:"IBM Plex Sans Condensed";font-weight:400;src:url(local/plex-400.woff2) format("woff2")}@font-face{font-family:"IBM Plex Sans Condensed";font-weight:600;src:url(local/plex-600.woff2) format("woff2")}</style>
+<link rel="stylesheet" href="css/style.css">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icons/icon-180.png">
+<meta name="theme-color" content="#2a44d9">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Loomtone">
+<script src="js/pwa.js"></script>
+<script src="js/app-common.js"></script>
+<script>try { for (const k of ['mode', 'accent']) { const v = localStorage.getItem('webdaw.' + k); if (v) document.documentElement.dataset[k] = v; } if (localStorage.getItem('webdaw.accent') === 'custom') document.documentElement.style.setProperty('--acc', localStorage.getItem('webdaw.accentv')); } catch { } if (location.hash === '#studio') document.documentElement.dataset.studio = '';</script>
+</head>
+<body>
+<script>
+/* 軟體版的載入畫面：在自己電腦開啟的檔案、加到主畫面的 App、包成軟體的版本才會出現。線的長度就是載入進度 */
+if (location.protocol === 'file:' || navigator.standalone || /LoomtoneApp/.test(navigator.userAgent) || ['standalone', 'fullscreen', 'window-controls-overlay'].some(m => matchMedia(`(display-mode:${m})`).matches)) {
+  let lg = 'zh'; try { lg = localStorage.getItem('webdaw.lang') || 'zh'; } catch { }
+  const T = { zh: ['正在準備樂器', '載入時間比平常久，請再等一下'], hans: ['正在准备乐器', '加载时间比平常久，请再等一下'], en: ['Getting the instruments ready', 'This is taking longer than usual'], ja: ['楽器を準備しています', '通常より時間がかかっています'], ko: ['악기를 준비하고 있습니다', '평소보다 오래 걸리고 있습니다'], es: ['Preparando los instrumentos', 'Está tardando más de lo normal'] }[lg] || [], el = document.createElement('div'); el.id = 'splash'; el.setAttribute('data-notx', '');
+  const W = innerWidth, H = innerHeight, tall = H > W, g = Math.max(64, Math.min(W, H) / (tall ? 5 : 6.5)), bw = g * .56, th = g * .3, nx = Math.ceil(W / g) + 1, x0 = (W - (nx - 1) * g) / 2, art = H * (tall ? .62 : .66), C = ['#ff9468', '#ffd15c', '#6fdc98', '#f590d6', '#7fd0ff'], ny = 5, gy = art / (ny + .4);
+  const Y = (j, x) => gy * (j + .75) + Math.sin(x / g * .9 + j * 1.7) * th * .32, bar = i => { const a = [.5, -.35, .15, -.6, .3, 0, -.2][i % 7] * g; return [x0 + i * g - bw / 2, -g + a, bw, art + g - a * .4]; };
+  let s = '<g fill="#fff">'; for (let i = 0; i < nx; i++) { const b = bar(i); s += `<rect x="${b[0]}" y="${b[1]}" width="${bw}" height="${b[3]}" rx="${bw / 2}"/>`; } s += '</g>';
+  for (let j = 0; j < ny; j++) { let d = ''; for (let k = 0; k <= 40; k++) { const x = -20 + (W + 40) * k / 40; d += (k ? 'L' : 'M') + x.toFixed(1) + ' ' + Y(j, x).toFixed(1); } if (j % 2) d = d.slice(1).split('L').reverse().join('L').replace(/^/, 'M'); s += `<path pathLength="1" d="${d}" stroke="${C[j]}" stroke-width="${th}"/>`; for (let i = j % 2; i < nx; i += 2) { const x = x0 + i * g, y = Y(j, x), b = bar(i); if (y + th < b[1] + b[3] - bw / 2) s += `<rect fill="#fff" x="${b[0]}" y="${y - th * .75}" width="${bw}" height="${th * 1.5}"/>`; } }
+  el.innerHTML = `<svg viewBox="0 0 ${W} ${H}" aria-hidden="true">${s}</svg><div><b>${lg === 'zh' || lg === 'hans' ? '織音<span>Loomtone</span>' : 'Loomtone'}</b><p role="status">${T[0] || ''}</p></div>`; document.body.append(el);
+  const P = [...el.querySelectorAll('path')], t0 = performance.now(); let shown = 0, done = 0, last = t0;
+  const paint = v => P.forEach((q, j) => q.style.strokeDashoffset = 1 - Math.max(0, Math.min(1, v * (ny + 1.2) / 2.2 - j * .5))), step = () => {
+    const now = performance.now(), n = document.scripts.length, L = document.querySelectorAll('script[id^=lib-]').length, ready = window.__daw && document.readyState !== 'loading'; const real = ready ? 1 : Math.min(.94, L ? .5 + L / 380 * .44 : n / 40 * .8);
+    shown = Math.max(shown, Math.min(real, shown + (now - last) / 900)); last = now; paint(shown); if (now - t0 > 15000 && !ready) el.querySelector('p').textContent = T[1];
+    if (ready && shown >= 1 && now - t0 > 1200 || now - t0 > 60000) { if (!done) { done = now; } if (now - done > 260) { el.classList.add('out'); return setTimeout(() => el.remove(), 420); } } requestAnimationFrame(step); };
+  requestAnimationFrame(step);
+}
+</script>
+<section id="home" aria-label="首頁"><div class="hl"></div><div class="art"></div></section>
+<section id="get" aria-label="下載頁" hidden></section>
+<header id="bar" role="toolbar" aria-label="控制列"></header>
+<div id="main">
+  <aside id="browser" aria-label="瀏覽器"></aside>
+  <div id="vsB" class="vs" role="separator" tabindex="0" aria-orientation="vertical" aria-valuemin="160" aria-label="調整左側面板寬度" data-i="左側面板寬度|左右拖曳調整音源欄與說明欄的寬度，拖到最窄會收起，雙擊回到預設。"></div>
+  <main id="center">
+    <section id="session" aria-label="Session 視圖"></section>
+    <section id="arr" aria-label="編曲視圖" hidden>
+      <div id="arrBar" role="toolbar" aria-label="編曲工具"></div>
+      <div id="arrTop"><div id="arrRul"><canvas id="ascr" role="scrollbar" tabindex="0" aria-orientation="horizontal" aria-controls="lanes" aria-label="編曲捲軸" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" data-i="編曲捲軸|拖曳方塊左右捲動，拉動方塊兩端縮放，點空白處跳到那裡，雙擊顯示全曲。"></canvas><canvas id="ruler" data-i="時間尺規|左右拖曳捲動、上下拖曳縮放，點一下設定播放起點。標著「循環」的括線是循環範圍，可拖曳移動或拉動兩端，點一下開關。"></canvas><div id="mks" role="group" aria-label="段落標記" data-i="段落標記|雙擊空白處新增標記。點標記跳到那裡，拖曳可移動，雙擊可改名，也可以讓速度或拍號從那裡開始改變。"></div></div><div id="arrTools"></div></div>
+      <div id="arrBody"><div id="lanesW"><canvas id="lanes"></canvas></div><div id="heads"></div></div>
+      <div id="arrBot"><canvas id="secs" role="img" aria-label="時間（分：秒）" data-i="時間軸|歌曲實際的分鐘與秒數。"></canvas><div id="arrFt"></div></div><div id="arrMix" hidden></div><div id="aph" class="ph"></div><div id="ains"></div>
+    </section>
+  </main>
+</div>
+<div id="recS" role="status" hidden></div>
+<div id="split" role="separator" aria-label="調整下方面板高度"></div>
+<section id="detail">
+  <div id="info" aria-live="off"><b id="infoT"></b><p id="infoB"></p><canvas id="spec" aria-label="主輸出頻譜"></canvas></div>
+  <div id="vsI" class="vs" role="separator" tabindex="0" aria-orientation="vertical" aria-valuemin="160" aria-label="調整左側面板寬度" data-i="左側面板寬度|左右拖曳調整音源欄與說明欄的寬度，拖到最窄會收起，雙擊回到預設。"></div>
+  <div id="dwrap"><nav id="dtabs"></nav><div id="dbody"></div></div>
+</section>
+<div id="toast" role="status"></div>
+<dialog id="dlg"></dialog>
+<input id="fileIn" type="file" hidden multiple accept="audio/*,.json">
+<script src="js/lang.js"></script>
+<script src="js/engine.js"></script>
+<script src="js/voices.js"></script>
+<script src="js/source.js"></script>
+<script src="js/space.js"></script>
+<script src="js/chord.js"></script>
+<script src="js/timeline.js"></script>
+<script src="js/edit.js"></script>
+<script src="js/icons.js"></script>
+<script src="js/eq.js"></script>
+<script src="js/fx2.js"></script>
+<script src="js/library.js"></script>
+<script src="js/presets.js"></script>
+<script src="js/loops.js"></script>
+<script src="js/score.js"></script>
+<script src="js/midifx.js"></script>
+<script src="js/fx3.js"></script>
+<script src="js/rack.js"></script>
+<script src="js/hard.js"></script>
+<script src="js/clean.js"></script>
+<script src="js/synth.js"></script>
+<script src="js/bake.js"></script>
+<script src="js/fxview.js"></script>
+<script src="js/auto.js"></script>
+<script src="js/rackui.js"></script>
+<script src="js/mic.js"></script>
+<script src="js/devices.js"></script>
+<script src="js/home.js"></script>
+<script src="js/tour.js"></script>
+<script src="js/guide.js"></script>
+<script src="js/key.js"></script>
+<script src="js/pitch.js"></script>
+<script src="js/scan.js"></script>
+<script src="js/get.js"></script>
+<script src="js/pack.js"></script>
+<script src="js/app.js"></script>
+<script src="js/desk.js"></script>
+</body>
+</html>
