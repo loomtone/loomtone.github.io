@@ -1,7 +1,7 @@
 'use strict';
 /* 下載頁（網址 #download）：軟體介紹、各裝置的下載按鈕與安裝步驟。已經是軟體版時不顯示 */
 const SITE = 'https://loomtone.github.io/', REL = 'https://github.com/Kaden-MUSE/loomtone/releases/';
-const WINV = '1.1.0', DL_WIN = `${REL}download/v${WINV}/Loomtone-Setup-${WINV}.exe`, DL_APK = `${REL}latest/download/Loomtone-Android.apk`;
+const WINV = '1.2.0', DL_WIN = `${REL}download/v${WINV}/Loomtone-Setup-${WINV}.exe`, DL_APK = `${REL}latest/download/Loomtone-Android.apk`;
 const STANDA = !!navigator.standalone || ['standalone', 'fullscreen', 'window-controls-overlay'].some(m => matchMedia(`(display-mode:${m})`).matches);
 const INAPP = !!window.LOCAL || !!window.DESK || STANDA || /LoomtoneApp/.test(navigator.userAgent);
 const DEV = (u => /Android/.test(u) ? 'and' : /iPhone|iPad|iPod/.test(u) || /Macintosh/.test(u) && navigator.maxTouchPoints > 1 ? 'ios' : /Windows NT/.test(u) ? 'win' : /Macintosh/.test(u) ? 'mac' : '')(navigator.userAgent);
