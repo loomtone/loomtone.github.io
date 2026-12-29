@@ -19,18 +19,49 @@ const EN_SRC = `
 Android 10 以上，約 135 MB=Android 10 or later, about 135 MB
 安裝到 iPhone／iPad=Install on iPhone or iPad
 iOS 17.5 以上，從 Safari 加入=iOS 17.5 or later, added from Safari
+特色功能=Highlights
+立體空間的畫面，各種樂器以圓球排在聽者周圍=The 3D space view, with instruments shown as spheres around the listener
+立體空間：讓聲音環繞在身邊=3D space: sound all around you
+每一軌都是房間裡的一顆圓球，拖到哪裡，聲音就從哪裡來。=Every track is a sphere in a room. Drag it, and the sound comes from there.
+前後、左右、高低都能擺放=Place sounds front to back, left to right, high or low
+鼓組可以逐一擺放每個鼓件=Position each piece of a drum kit on its own
+房間大小、反射聲與距離感都能調整=Adjust room size, reflections and distance
+戴耳機聽最立體，也有適合喇叭的模式=Best on headphones, with a mode for speakers too
+和弦助手：不熟樂理也能配和弦=Chord assistant: find chords without knowing theory
+選好調性，轉盤會標出適合的和弦，並說明每個和弦帶來的感覺。=Pick a key, and the wheel shows the chords that fit and how each one feels.
+按一下就能試聽，琴鍵上會標出組成音=Click to hear a chord and see its notes on the keys
+七和弦、九和弦與轉位隨時替換=Swap in sevenths, ninths and inversions any time
+把和弦排成一串，直接變成 MIDI 片段=Line up a progression and turn it into a MIDI clip
+和弦助手的畫面，有五度圈轉盤、琴鍵與和弦進行=The chord assistant, with a circle of fifths, keys and a progression
+擬真的經典器材=Classic gear that looks and feels real
+踏板、音箱頭、磁帶回聲與錄音室壓縮器，都能像真的機器一樣轉旋鈕、看指針，也附有現成的設定組合。=Pedals, an amp, tape echo and studio compressors. Turn the knobs and watch the needles like the real thing, or start from a preset.
+八顆吉他效果踏板排成一列=Eight guitar pedals in a row
+吉他音箱頭與可以移動的麥克風=A guitar amp with a movable microphone
+三磁頭磁帶回聲機，附有音量指針=A three-head tape echo with a VU meter
+編曲頁的時間軸，音軌下方有自動化曲線=The arrangement timeline with automation curves under the tracks
+自動化：讓音樂動起來=Automation: keep the music moving
+音量、聲像與效果的旋鈕都能隨時間變化。=Volume, pan and effect knobs can all change over time.
+在編曲頁直接畫出曲線=Draw curves right in the arrangement
+錄製時轉動旋鈕，動作會自動記錄下來=Turn a knob while recording and the move is captured
+單一片段也能有自己的變化=Give a single clip its own changes
+八段等化的曲線與控制點=The 8-band EQ curve and its points
+看得見的等化器=An EQ you can see
+直接拖曳曲線上的點來塑造音色，背景會顯示聲音當下的頻譜。=Drag points on the curve to shape the tone, with the live spectrum behind it.
+鋼琴捲軸裡的音符，下方是每個音的力度=Notes in the piano roll with their velocities below
+細到每一個音符=Down to every note
+在鋼琴捲軸調整音高、長度與力度，還能一次編輯好幾個片段。=Adjust pitch, length and velocity in the piano roll, even across several clips at once.
+從第一個音到完成作品=From first note to finished song
+邊學邊做=Learn as you go
+首頁有新手與進階教學，也能打開示範曲，看看每一軌怎麼編。=The home page has beginner and advanced lessons. Open a demo song to see how each track is built.
+拖進循環素材與樂句，再改成自己的版本。=Drag in loops and phrases, then make them your own.
 適合這台裝置=For this device
-可以用它做什麼=What you can do with it
 彈奏與挑選樂器=Pick instruments and play
 取樣鋼琴、弦樂、吉他、貝斯、合成器和多組鼓組，每種音色都能再調整。=Sampled piano, strings, guitars, basses, synths and many drum kits. You can reshape every sound.
 先試段落，再排成歌=Try ideas, then build the song
 在 Session 格子裡試不同的段落，再到編曲頁排成完整的歌。=Try sections in the Session grid, then arrange them into a full song.
 錄下聲音與演奏=Record sound and playing
 用麥克風、MIDI 鍵盤或螢幕上的琴鍵錄音，也能把哼唱轉成音符。=Record with a microphone, a MIDI keyboard or the on-screen keys, and turn humming into notes.
-混音與自動化=Mix and automate
-等化、壓縮、空間與失真等效果可以自由排列，旋鈕的變化也能錄下來。=Order EQ, compression, space and distortion effects freely, and record your knob moves.
 需要靈感時=When you need an idea
-拖進循環素材與樂句，或讓和弦助手幫忙配和聲。=Drag in loops and phrases, or let the chord assistant help with harmony.
 帶走作品=Take your work with you
 匯出 WAV、MP3、MIDI，或可用 MuseScore 開啟的樂譜。=Export WAV, MP3, MIDI, or a score that opens in MuseScore.
 安裝步驟=How to install
@@ -2529,7 +2560,7 @@ const langLoad = l => l === 'zh' || l === 'en' || LANGS[l] ? Promise.resolve(tru
 const langUse = () => { txC.clear(); TXM = null; const t = LANGS[LANG]; if (t) { TXM = new Map(); for (const l of t.trim().split('\n')) { const i = l.indexOf('=', 1); TXM.set(l.slice(0, i), l.slice(i + 1)); } } };
 
 /* 監看畫面：任何中文文字或屬性在繪製前換掉，並記住原文以便切回 */
-const TXA = ['aria-label', 'placeholder', 'title', 'aria-valuetext', 'label'], txO = new WeakMap();
+const TXA = ['aria-label', 'alt', 'placeholder', 'title', 'aria-valuetext', 'label'], txO = new WeakMap();
 const txText = n => { const o = txO.get(n), v = n.data; if (o && v === o.v) return; if (!CJK.test(v) || LANG === 'zh') { txO.delete(n); return; } const p = n.parentElement; if (!p || p.closest('[lang]:not(html),script,style')) return; const r = p.closest('.knob,.selp') && TXKNOB[LANG]?.[v.trim()] || en(v); if (r !== v) { txO.set(n, { s: v, v: r }); n.data = r; } };
 const txAttr = (e, a) => { const v = e.getAttribute(a); if (v == null) return; let o = txO.get(e); if (o?.[a]?.v === v) return; if (!CJK.test(v) || LANG === 'zh') { if (o) delete o[a]; return; } const r = e.matches('.knob') && a === 'aria-label' && TXKNOB[LANG]?.[v] || en(v); if (r !== v) { if (!o) txO.set(e, o = {}); o[a] = { s: v, v: r }; e.setAttribute(a, r); } };
 const txWalk = (root, f, g) => { if (root.nodeType === 3) return f(root); if (root.nodeType !== 1) return; const w = document.createTreeWalker(root, 5); let n = root; do { if (n.nodeType === 3) f(n); else for (const a of TXA) if (n.hasAttribute(a)) g(n, a); } while ((n = w.nextNode())); };
