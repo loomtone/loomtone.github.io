@@ -30,7 +30,7 @@
 <script>try { for (const k of ['mode', 'accent']) { const v = localStorage.getItem('webdaw.' + k); if (v) document.documentElement.dataset[k] = v; } if (localStorage.getItem('webdaw.accent') === 'custom') document.documentElement.style.setProperty('--acc', localStorage.getItem('webdaw.accentv')); } catch { } if (location.hash === '#studio') document.documentElement.dataset.studio = '';</script>
 </head>
 <body>
-<noscript><h1>織音 Loomtone｜免費線上編曲工作站（DAW）</h1><p>免費的線上編曲工作站，免登入。內建鋼琴、弦樂、吉他、合成器與鼓組，可以錄音、混音，並匯出 WAV、MP3、MIDI 與樂譜。也有 Windows、Android、iPhone 與 iPad 版。Loomtone is a free online DAW for making music in your browser.</p><p>請開啟 JavaScript 後再使用。</p></noscript>
+<noscript><h1>織音 Loomtone｜免費線上編曲工作站（DAW）</h1><p>免費的線上編曲工作站，免登入。內建鋼琴、弦樂、吉他、合成器與鼓組，可以錄音、混音，並匯出 WAV、MP3、MIDI 與樂譜。也有 Windows、Android、iPhone 與 iPad 版。Loomtone is a free online DAW for making music in your browser.</p><p>請開啟 JavaScript 後再使用。</p><p><a href="privacy.html">隱私權政策 Privacy policy</a></p></noscript>
 <script>
 /* 軟體版的載入畫面：在自己電腦開啟的檔案、加到主畫面的 App、包成軟體的版本才會出現。線的長度就是載入進度 */
 if (location.protocol === 'file:' || navigator.standalone || /LoomtoneApp/.test(navigator.userAgent) || ['standalone', 'fullscreen', 'window-controls-overlay'].some(m => matchMedia(`(display-mode:${m})`).matches)) {
@@ -110,6 +110,7 @@ if (location.protocol === 'file:' || navigator.standalone || /LoomtoneApp/.test(
 <script src="js/scan.js"></script>
 <script src="js/get.js"></script>
 <script src="js/pack.js"></script>
+<script src="js/cloud.js"></script>
 <script src="js/app.js"></script>
 <script src="js/desk.js"></script>
 </body>

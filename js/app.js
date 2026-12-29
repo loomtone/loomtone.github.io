@@ -1306,6 +1306,10 @@ async function saveFile(name, blob) {
   const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 3e4); toast('已儲存 ' + name);
 }
 const b64 = b => { const u = new Uint8Array(b); let s = ''; for (let i = 0; i < u.length; i += 32768) s += String.fromCharCode(...u.subarray(i, i + 32768)); return btoa(s); };
+/* 專案檔：專案內容加上用到的匯入音檔 */
+async function packP(p) { const s = {}; for (const id of usedSamples(p)) { const x = SAMPLES.get(id) || await db('samples', 'readonly', o => o.get(id)); if (x?.bytes) s[id] = { name: x.name, b64: b64(x.bytes) }; } return new Blob([JSON.stringify({ app: 'webdaw', project: p, samples: s })], { type: 'application/json' }); }
+/* 不開啟，直接把專案檔存進這台裝置。已經有同名的就不動它 */
+async function keepP(text) { const j = JSON.parse(text), n = j.project?.name; if (j.app !== 'webdaw' || !n || !j.project.tracks?.length) throw Error('bad'); if (await db('projects', 'readonly', s => s.get(n))) return false; for (const id in j.samples) { const s = j.samples[id]; if (await db('samples', 'readwrite', o => o.put({ name: s.name, bytes: Uint8Array.from(atob(s.b64), c => c.charCodeAt(0)).buffer }, id)) == null) throw Error('full'); } if (await db('projects', 'readwrite', s => s.put(JSON.stringify(j.project), n)) == null) throw Error('full'); return true; }
 /* 全部場景依序：把每個場景的片段排成一條臨時的編曲，之後各種格式都照編曲處理 */
 function sceneSong() { const Q = structuredClone(P); Q.marks = []; for (const t of Q.tracks) { t.arr = []; t.auto = {}; } let at = 0; P.scenes.forEach((_, i) => { const len = Math.max(0, ...P.tracks.map(t => t.clips[i]?.len || 0)); if (len) Q.tracks.forEach(t => { const c = t.clips[i]; if (c) t.arr.push({ id: uid(), start: at, len, off: 0, clip: c }); }); at += len; }); return { Q, end: at }; }
 async function doExport() {
@@ -1325,7 +1329,7 @@ async function doExport() {
   const show = e => { const own = { xA: 'bars', xZ: 'bars', xS: 'scene' }[e?.target.id]; if (own) fm.querySelector(`[name=r][value=${own}]`).checked = true; const j = fm.querySelector('[name=f]:checked').value === 'json', x = !j && pick(), s = x ? Math.round(x.sc == null ? secAt(x.Q, x.b) - secAt(x.Q, x.a) : (x.b - x.a) * 60 / P.bpm) : 0; const fv = fm.querySelector('[name=f]:checked').value, V = k => +fm.querySelector(`[name=${k}]`).value, mb = fv === 'mp3' ? V('kbps') * 125 * (s + 2.5) : fv === 'wav' ? V('srw') * V('bits') / 4 * (s + 2.5) : 0; $('#xL').textContent = x ? `長度約 ${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}${mb ? `，約 ${(mb / 1048576).toFixed(1)} MB` : ''}` : ''; fm.querySelector('.row .on').disabled = !j && !x; };
   fm.addEventListener('input', show); fm.addEventListener('focusin', e => /^x[AZS]$/.test(e.target.id) && show(e)); show();
   const r = await pr; if (!r) return; const f = r.f.get('f'), name = tx(P.name).replace(/[\\/:*?"<>|]/g, '_'); ls.set('exf', f); for (const k in xq) xq[k] = +r.f.get(k) || xq[k]; ls.set('exq', JSON.stringify(xq));
-  if (f === 'json') { const s = {}; for (const id of usedSamples(P)) { const x = SAMPLES.get(id); if (x?.bytes) s[id] = { name: x.name, b64: b64(x.bytes) }; } return saveFile(name + '.json', new Blob([JSON.stringify({ app: 'webdaw', project: P, samples: s })])); }
+  if (f === 'json') { return saveFile(name + '.json', await packP(P)); }
   const R = pick(); if (!R) return; const { a, b, sc, Q } = R;
   if (f === 'mid') { const m = renderMidi(Q, a, b, sc); return m ? saveFile(name + '.mid', m) : toast('這個範圍沒有 MIDI 音符'); }
   if (f === 'musicxml') { const r2 = renderXml(Q, { a, b, sc, grid: r.f.get('grid'), key: r.f.get('key') }); return r2.parts ? saveFile(name + '.musicxml', new Blob([r2.xml], { type: 'application/vnd.recordare.musicxml+xml' })) : toast('這個範圍沒有可以寫成樂譜的 MIDI 音符'); }
@@ -1377,10 +1381,9 @@ function rHome() {
   b.innerHTML = `<div class="ht">${LOGO}<h1>${!/^(zh|hans)$/.test(LANG) ? 'Loomtone' : '織音<span>Loomtone</span>'}</h1><button data-a="settings" aria-haspopup="dialog">設定</button></div><p class="lead">把節奏、旋律和錄音，一軌一軌織成一首歌。</p>
   <div><div class="gor"><button class="go" data-a="enter"><span>開始編曲</span>${ic('play')}</button>${INAPP ? '' : `<button class="gdl" data-a="dlp"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2v8M4.5 7 8 10.5 11.5 7M2.5 13.5h11"/></svg><span>下載軟體與 App</span></button>`}</div><label class="pl" for="hname">目前專案<input id="hname" class="pn" type="text" maxlength="80" value="${esc(tx(P.name))}" autocomplete="off" spellcheck="false" aria-label="專案名稱"></label><div class="acts"><button data-a="newp">新增空白專案</button><button data-a="openf">開啟舊檔…</button><button data-a="demo" aria-haspopup="dialog">開啟示範曲…</button></div></div>
   <div><h2>已存的專案</h2>${homeP.length ? `<ul>${homeP.map(([n, p]) => `<li><button data-a="popen" data-n="${esc(n)}">${homeMini(p)}<b>${esc(n)}</b><small>${p.tracks.length} 軌，${+p.bpm} BPM</small></button><button data-a="pren" data-n="${esc(n)}" aria-label="重新命名 ${esc(n)}">改名</button></li>`).join('')}</ul>` : '<p class="none">這個瀏覽器還沒有存過專案。在編曲頁上方的「專案」可以儲存。</p>'}</div>
-  ${window.DESK?.home?.() || ''}
+  ${window.CLOUD?.home() || ''}${window.DESK?.home?.() || ''}
   <div class="dl nb"><h2>新手操作教學</h2><p>跟著 ${TOUR.length} 個步驟，在編曲頁實際操作一次。您在過程中的編輯會留在目前的專案，建議先開啟示範曲來練習。</p><button data-a="tour">開始教學</button>${fold('tut', '先看文字說明', `<ol>${TOUR.map(x => `<li><b>${x.t}</b><span>${x.b}</span></li>`).join('')}</ol>`)}</div>
-  ${advHome(advK, advO)}
-`; b.scrollTop = y;
+  ${advHome(advK, advO)}${window.CLOUD?.foot() || ''}`; b.scrollTop = y;
 }
 const openP = async (p, key = '') => { ls.set('pkey', key); p.tracks.forEach(markNamed); eng.stop(); eng.backToArr(); undo = []; redo = []; U.ref = null; U.ac.clear(); if (isPh()) { U.br = false; U.min = true; } U.tr = p.tracks[0].id; U.slot = 0; U.ins = 0; eng.sp = 0; U.ax = 0; U.ao = {}; setP(p); go(false); if (p.tracks.some(t => t.arr?.length) && U.view !== 'arr') A.view({ dataset: { v: 'arr' } }); await loadSamples(); fitArr(); setClean(); };
 const openProj = async n => { const p = await db('projects', 'readonly', s => s.get(n)); if (p && await leave()) await openP(JSON.parse(p), n); };
@@ -1850,6 +1853,7 @@ function boot(d = {}) {
   addEventListener('hashchange', () => showHome(location.hash !== '#studio')); if (d.p) go(!!d.h); else showHome(location.hash !== '#studio');
   info({ target: document.body }); if (!p) setClean(); loadSamples(); lsProj(); const ro = new ResizeObserver(drawAll); ro.observe($('#center')); ro.observe($('#dbody')); rkFit(); new ResizeObserver(rkFit).observe($('#dbody')); frame(); document.fonts?.ready.then(drawAll);
   document.addEventListener('visibilitychange', () => { eng.look = document.hidden ? 1.6 : 0; eng.tick(); if (document.hidden) flush(); }); addEventListener('pagehide', flush);
+  window.CLOUD?.start({ dlg, sure, toast, esc, packP, keepP, flush, open: (t, n) => openFiles([new File([t], n + '.json')]), cur: () => ({ n: tx(P.name), p: P }), saved: () => homeP, draw: () => { if (U.home) rHome(); }, reload: lsProj });
   window.claude?.use?.('downloads').then(x => DL = x, () => { }); window.claude?.hot?.snapshot?.(() => ({ p: P, h: U.home })); window.__back = () => { if (menuEl) closeMenu(); else if (projEl) closeProj(); else if (Tour.i >= 0) Tour.end(); else if (U.rkw) { U.rkw = null; rkWin(); } else if (Object.keys(FPS).length) fpShut(Object.keys(FPS).pop()); else if (root.classList.contains('bo')) moreShut(); else return false; return true; }; window.__daw = { zone, addMark, grpDlg, trkRows, rowH, get spG() { return spG; }, kitPut, renderAll, panQ, edSel, geo, vY, rows, aoOf, fadeDots, scaleN, get P() { return P; }, eng, mic, midi, MO, U, A, ctx };
 }
 const hot = window.claude?.hot; hot?.ready ? hot.ready(boot) : boot(hot?.data || {});
