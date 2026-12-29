@@ -32,7 +32,7 @@
   }
   async function got(q) {
     if (!q?.access_token) return say(w(q?.error === 'net' ? 23 : 25), 5000); if (!(q.scope || '').split(' ').includes(SCOPE)) return say(w(26), 5000);
-    set(q); files = null; redraw();
+    set(q); document.querySelector('#toast')?.classList.remove('on'); files = null; redraw();
     try { const u = (await api('about?fields=user(emailAddress)')).user; me = tok.me = u?.emailAddress || ''; if (me) ls('loomtone.acct', me); ss('loomtone.tok', JSON.stringify(tok)); await list(); } catch (e) { oops(e); }
   }
   async function call(url, o = {}) {
