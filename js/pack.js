@@ -23,7 +23,7 @@ async function packLocal(prog = () => { }) {
   const [shell, css, logo, f4, f6, lame, tool] = await Promise.all([text('local/shell.txt'), text('css/style.css'), bin('logo.svg'), bin('local/plex-400.woff2'), bin('local/plex-600.woff2'), text('local/lame.txt'), text('local/tool.json').then(JSON.parse)]);
   const names = [...shell.matchAll(/<script src="([^"]+)"><\/script>\n?/g)].map(m => m[1]), src = await Promise.all(names.map(text)), [fxproc, recorder] = await Promise.all([text('js/fxproc.js'), text('js/recorder.js')]), tl = LANGL.map(l => l[0]).filter(l => l !== 'zh' && l !== 'en'), langs = await Promise.all(tl.map(l => text(`js/lang-${l}.js`)));
   const FIX = {
-    'js/library.js': [['const r = await fetch(`lib/${LIB[id]?.f || id}.mp3`); if (!r.ok) throw Error(r.status); const b = await c.decodeAudioData(await r.arrayBuffer());', 'const b = await c.decodeAudioData(await embLib(LIB[id]?.f || id));']],
+    'js/library.js': [['const r = await fetch(`lib/${LIB[id]?.f || id}.mp3`); if (!r.ok) throw Error(r.status); const b = await c.decodeAudioData(libPart(await r.arrayBuffer(), id));', 'const b = await c.decodeAudioData(libPart(await embLib(LIB[id]?.f || id), id));']],
     'js/fx2.js': [["addModule('js/fxproc.js')", "addModule(embMod('fxproc'))"]], 'js/mic.js': [["addModule('js/recorder.js')", "addModule(embMod('recorder'))"]],
     'js/app.js': [["s.src = 'js/lame.js';", "s.src = embMod('lame');"]],
   };
