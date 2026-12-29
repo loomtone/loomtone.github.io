@@ -1,7 +1,7 @@
 'use strict';
 /* 下載頁（網址 #download）：軟體介紹、各裝置的下載按鈕與安裝步驟。已經是軟體版時不顯示 */
 const SITE = 'https://loomtone.github.io/', REL = 'https://github.com/Kaden-MUSE/loomtone/releases/';
-const WINV = '1.2.0', DL_WIN = `${REL}download/v${WINV}/Loomtone-Setup-${WINV}.exe`, DL_APK = `${REL}latest/download/Loomtone-Android.apk`;
+const WINV = '1.3.0', DL_WIN = `${REL}download/v${WINV}/Loomtone-Setup-${WINV}.exe`, DL_APK = `${REL}latest/download/Loomtone-Android.apk`;
 const STANDA = !!navigator.standalone || ['standalone', 'fullscreen', 'window-controls-overlay'].some(m => matchMedia(`(display-mode:${m})`).matches);
 const INAPP = !!window.LOCAL || !!window.DESK || STANDA || /LoomtoneApp/.test(navigator.userAgent);
 const DEV = (u => /Android/.test(u) ? 'and' : /iPhone|iPad|iPod/.test(u) || /Macintosh/.test(u) && navigator.maxTouchPoints > 1 ? 'ios' : /Windows NT/.test(u) ? 'win' : /Macintosh/.test(u) ? 'mac' : '')(navigator.userAgent);
@@ -38,8 +38,8 @@ const Get = {
     const here = '<small class="me">適合這台裝置</small>', own = location.origin + '/' === new URL('/', SITE).href, bt = (k, href, n, s, same) => `<a class="gb${DEV === k ? ' me' : ''}" id="get-${k}" href="${href}" ${same ? '' : 'target="_blank" rel="noopener"'}><b>${n}</b><span>${s}</span>${DEV === k ? here : ''}</a>`;
     e.innerHTML = `<header><button class="gl" data-a="dlx" aria-label="回到首頁">${LOGO}<b>Loomtone</b></button><button data-a="dlx">回到首頁</button></header>
   <div class="g1"><div class="gt"><h1 tabindex="-1">下載織音 Loomtone</h1><p>在電腦、手機和平板上編曲。所有樂器都包含在內，沒有網路也能使用。</p><button class="fvl" data-v="film"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4.5v15l12.5-7.5z"/></svg><span>觀看介紹影片</span></button>
-    <h2>電腦</h2>${bt('win', DL_WIN, '下載 Windows 版', '64 位元的 Windows 10 與 11，約 240 MB')}
-    <h2>手機與平板</h2><div class="g2">${bt('and', DL_APK, '下載 Android 版', 'Android 10 以上，約 135 MB')}${bt('ios', own ? '#st-ios' : SITE + '#download', '安裝到 iPhone／iPad', 'iOS 17.5 以上，從 Safari 加入', own)}</div></div>
+    <h2>電腦</h2>${bt('win', DL_WIN, '下載 Windows 版', '64 位元的 Windows 10 與 11，約 297 MB')}
+    <h2>手機與平板</h2><div class="g2">${bt('and', DL_APK, '下載 Android 版', 'Android 10 以上，約 193 MB')}${bt('ios', own ? '#st-ios' : SITE + '#download', '安裝到 iPhone／iPad', 'iOS 17.5 以上，從 Safari 加入', own)}</div></div>
     <div class="gp" aria-hidden="true"><i class="gpc"><img ${this.src('pc')} alt="" width="1440" height="900"></i><i class="gta"><img ${this.src('tab')} alt="" width="1080" height="810"></i><i class="gph"><img ${this.src('ph')} alt="" width="390" height="844"></i></div></div>
   ${this.film()}
   ${this.feats()}
@@ -50,7 +50,7 @@ const Get = {
     ${this.steps('ios', 'iPhone 與 iPad', [['用 Safari 開啟', `在 iPhone 或 iPad 的 Safari 輸入 <b data-notx>${SITE.replace(/^https:..|\/$/g, '')}</b>`], ['加入主畫面', '按分享按鈕，選「加入主畫面」，再按「加入」。'], ['下載音源', '從主畫面開啟，在首頁按「下載全部音源」。完成後沒有網路也能使用。']], '有新版時，連上網路開啟就會更新，專案會保留。')}
   </div></div>
   <div class="g5"><div><h2>把作品搬到另一台裝置</h2><p>每台裝置的專案分開保存。在原本的裝置匯出「專案檔」，再到新裝置的首頁按「開啟舊檔」。</p></div>
-    <div><h2>Mac，或不想安裝軟體</h2><p>下載離線網頁版，約 130 MB。解壓縮後，在「織音 Loomtone.html」上按右鍵，選擇用 Chrome 開啟。</p><button data-a="getlocal">下載離線網頁版</button></div></div>`;
+    <div><h2>Mac，或不想安裝軟體</h2><p>下載離線網頁版，約 183 MB。解壓縮後，在「織音 Loomtone.html」上按右鍵，選擇用 Chrome 開啟。</p><button data-a="getlocal">下載離線網頁版</button></div></div>`;
     this.filmOn(e); e.querySelector('a[href="#st-ios"]')?.addEventListener('click', v => { v.preventDefault(); const d = document.getElementById('st-ios'); d.open = true; d.scrollIntoView({ block: 'start', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' }); });
   },
 };
