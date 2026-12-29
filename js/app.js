@@ -1375,12 +1375,12 @@ const tourApi = { clr() { if (this.q) { this.q = 0; tourQ(''); } }, shut() { if 
 function rHome() {
   const b = $('#home .hl'), y = b.scrollTop; if (!Weave.el) { Weave.mount($('#home .art')); Weave.run(true); }
   b.innerHTML = `<div class="ht">${LOGO}<h1>${!/^(zh|hans)$/.test(LANG) ? 'Loomtone' : '織音<span>Loomtone</span>'}</h1><button data-a="settings" aria-haspopup="dialog">設定</button></div><p class="lead">把節奏、旋律和錄音，一軌一軌織成一首歌。</p>
-  <div><button class="go" data-a="enter"><span>開始編曲</span>${ic('play')}</button><label class="pl" for="hname">目前專案<input id="hname" class="pn" type="text" maxlength="80" value="${esc(tx(P.name))}" autocomplete="off" spellcheck="false" aria-label="專案名稱"></label><div class="acts"><button data-a="newp">新增空白專案</button><button data-a="openf">開啟舊檔…</button><button data-a="demo" aria-haspopup="dialog">開啟示範曲…</button></div></div>
+  <div><div class="gor"><button class="go" data-a="enter"><span>開始編曲</span>${ic('play')}</button>${INAPP ? '' : `<button class="gdl" data-a="dlp"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2v8M4.5 7 8 10.5 11.5 7M2.5 13.5h11"/></svg><span>下載軟體與 App</span></button>`}</div><label class="pl" for="hname">目前專案<input id="hname" class="pn" type="text" maxlength="80" value="${esc(tx(P.name))}" autocomplete="off" spellcheck="false" aria-label="專案名稱"></label><div class="acts"><button data-a="newp">新增空白專案</button><button data-a="openf">開啟舊檔…</button><button data-a="demo" aria-haspopup="dialog">開啟示範曲…</button></div></div>
   <div><h2>已存的專案</h2>${homeP.length ? `<ul>${homeP.map(([n, p]) => `<li><button data-a="popen" data-n="${esc(n)}">${homeMini(p)}<b>${esc(n)}</b><small>${p.tracks.length} 軌，${+p.bpm} BPM</small></button><button data-a="pren" data-n="${esc(n)}" aria-label="重新命名 ${esc(n)}">改名</button></li>`).join('')}</ul>` : '<p class="none">這個瀏覽器還沒有存過專案。在編曲頁上方的「專案」可以儲存。</p>'}</div>
   ${window.DESK?.home?.() || ''}
   <div class="dl nb"><h2>新手操作教學</h2><p>跟著 ${TOUR.length} 個步驟，在編曲頁實際操作一次。您在過程中的編輯會留在目前的專案，建議先開啟示範曲來練習。</p><button data-a="tour">開始教學</button>${fold('tut', '先看文字說明', `<ol>${TOUR.map(x => `<li><b>${x.t}</b><span>${x.b}</span></li>`).join('')}</ol>`)}</div>
   ${advHome(advK, advO)}
-${INAPP ? '' : `<div class="dl"><h2>下載軟體與 App</h2><p>安裝到 Windows 電腦、Android 或 iPhone／iPad，沒有網路也能編曲。</p><button data-a="dlp">前往下載頁</button></div>`}`; b.scrollTop = y;
+`; b.scrollTop = y;
 }
 const openP = async (p, key = '') => { ls.set('pkey', key); p.tracks.forEach(markNamed); eng.stop(); eng.backToArr(); undo = []; redo = []; U.ref = null; U.ac.clear(); if (isPh()) { U.br = false; U.min = true; } U.tr = p.tracks[0].id; U.slot = 0; U.ins = 0; eng.sp = 0; U.ax = 0; U.ao = {}; setP(p); go(false); if (p.tracks.some(t => t.arr?.length) && U.view !== 'arr') A.view({ dataset: { v: 'arr' } }); await loadSamples(); fitArr(); setClean(); };
 const openProj = async n => { const p = await db('projects', 'readonly', s => s.get(n)); if (p && await leave()) await openP(JSON.parse(p), n); };

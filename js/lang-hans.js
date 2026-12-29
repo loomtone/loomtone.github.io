@@ -2,8 +2,6 @@
 /* 简体中文 */
 LANGS.hans = `
 下載軟體與 App=下载软件与 App
-安裝到 Windows 電腦、Android 或 iPhone／iPad，沒有網路也能編曲。=安装到 Windows 电脑、Android 或 iPhone／iPad，没有网络也能编曲。
-前往下載頁=前往下载页
 下載頁=下载页
 下載織音 Loomtone=下载织音 Loomtone
 在電腦、手機和平板上編曲。所有樂器都包含在內，沒有網路也能使用。=在电脑、手机和平板上编曲。所有乐器都包含在内，没有网络也能使用。

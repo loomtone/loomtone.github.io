@@ -6,8 +6,6 @@ const LANGL = [['zh', '繁體中文', 'zh-Hant'], ['hans', '简体中文', 'zh-H
 let LANG = (() => { try { const l = localStorage.getItem('webdaw.lang'); return LANGL.some(x => x[0] === l) ? l : 'zh'; } catch { return 'zh'; } })();
 const EN_SRC = `
 下載軟體與 App=Download the app
-安裝到 Windows 電腦、Android 或 iPhone／iPad，沒有網路也能編曲。=Install it on Windows, Android, iPhone or iPad and make music without an internet connection.
-前往下載頁=Go to downloads
 下載頁=Downloads
 下載織音 Loomtone=Download Loomtone
 在電腦、手機和平板上編曲。所有樂器都包含在內，沒有網路也能使用。=Make music on your computer, phone and tablet. Every instrument is included, and it works offline.
@@ -2574,7 +2572,7 @@ let txF = 0; const txNar = () => /^(ja|ko|es)$/.test(LANG), txFit = () => {
 const txObs = new MutationObserver(ms => { if (LANG === 'zh') return; if (!txF && txNar() && ms.some(m => m.type === 'childList' && [...m.addedNodes].some(n => n.nodeType === 1 && (n.matches('.knob') || n.querySelector('.knob'))))) txFitQ(); for (const m of ms) if (m.type === 'childList') m.addedNodes.forEach(n => txWalk(n, txText, txAttr)); else if (m.type === 'characterData') txText(m.target); else txAttr(m.target, m.attributeName); });
 function txStart() { txObs.disconnect(); document.documentElement.lang = LANGL.find(l => l[0] === LANG)[2]; document.title = { zh: '織音 Loomtone｜免費線上編曲工作站（DAW）', hans: '织音 Loomtone｜免费在线编曲工作站（DAW）', en: 'Loomtone | Free online DAW for making music', ja: 'Loomtone｜無料のオンラインDAW・作曲ツール', ko: 'Loomtone | 무료 온라인 DAW, 음악 제작', es: 'Loomtone | DAW online gratis para crear música' }[LANG] || 'Loomtone'; if (LANG === 'zh') return; txWalk(document.body, txText, txAttr); txFitQ(); txObs.observe(document.body, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: TXA }); }
 const txUndo = () => { txObs.disconnect(); for (const e of document.querySelectorAll('.knob [style*=transform]')) e.style.transform = ''; txWalk(document.body, n => { const o = txO.get(n); if (o && n.data === o.v) n.data = o.s; txO.delete(n); }, (e, a) => { const o = txO.get(e)?.[a]; if (o && e.getAttribute(a) === o.v) e.setAttribute(a, o.s); }); };
-async function setLang(l) { if (l === LANG) return true; if (!await langLoad(l)) return false; if (LANG !== 'zh') txUndo(); LANG = l; langUse(); try { localStorage.setItem('webdaw.lang', l); } catch { } txStart(); return true; }
+async function setLang(l) { if (l === LANG) return true; if (!await langLoad(l)) return false; if (LANG !== 'zh') txUndo(); LANG = l; langUse(); try { localStorage.setItem('webdaw.lang', l); } catch { } txStart(); if (typeof Get !== 'undefined') Get.relang(); return true; }
 { const P = CanvasRenderingContext2D.prototype, f = P.fillText; P.fillText = function (s, ...a) { if (LANG !== 'zh' && typeof s === 'string' && CJK.test(s)) s = LANG !== 'hans' && this.canvas.classList.contains('eq') && TXCV[s] || TXCN[LANG]?.[s] || en(s); return f.call(this, s, ...a); }; }
 /* 開啟網頁時就是其他語言：語言檔來之前先不顯示畫面，免得先閃過英文。最多等 2 秒 */
 const langBoot = LANG === 'zh' || LANG === 'en' ? null : (() => { const d = document.documentElement; d.dataset.lw = ''; const T = setTimeout(() => delete d.dataset.lw, 2000); return langLoad(LANG).then(ok => { langUse(); return () => { clearTimeout(T); delete d.dataset.lw; return ok; }; }); })();

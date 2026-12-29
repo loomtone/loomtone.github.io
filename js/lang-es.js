@@ -2,8 +2,6 @@
 /* Español */
 LANGS.es = `
 下載軟體與 App=Descargar la aplicación
-安裝到 Windows 電腦、Android 或 iPhone／iPad，沒有網路也能編曲。=Instálala en Windows, Android, iPhone o iPad y crea música sin conexión.
-前往下載頁=Ir a descargas
 下載頁=Descargas
 下載織音 Loomtone=Descargar Loomtone
 在電腦、手機和平板上編曲。所有樂器都包含在內，沒有網路也能使用。=Crea música en el ordenador, el móvil y la tableta. Incluye todos los instrumentos y funciona sin conexión.

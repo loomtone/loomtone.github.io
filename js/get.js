@@ -9,9 +9,12 @@ const Get = {
   on: false, packing: '', made: false,
   show(v) { v = v && !INAPP; const e = document.getElementById('get'); this.on = v; e.hidden = !v; if (v && !this.made) { this.made = true; this.draw(e); } if (v) e.scrollTop = 0; },
   steps: (k, t, L, up) => `<details id="st-${k}" ${DEV === k || !DEV && k === 'win' || DEV === 'mac' && k === 'ios' ? 'open' : ''}><summary>${t}</summary><ol>${L.map(([a, b]) => `<li><b>${a}</b><span>${b}</span></li>`).join('')}</ol><p>${up}</p></details>`,
-  im: (k, w, h, alt) => `<img class="fi f-${k}" src="img/shot-f-${k}.webp" alt="${alt}" width="${w}" height="${h}" loading="lazy" decoding="async">`,
+  /* 畫面有中文與英文兩組。中文介面用中文，其他語言用英文，切換語言時跟著換 */
+  file: k => `img/shot-${/^(zh|hans)$/.test(LANG) ? '' : 'en-'}${k}.webp`, src(k) { return `src="${this.file(k)}" data-s="${k}"`; },
+  relang() { if (this.made) document.querySelectorAll('#get img[data-s]').forEach(e => { e.src = this.file(e.dataset.s); }); },
+  im(k, w, h, alt) { return `<img class="fi f-${k}" ${this.src('f-' + k)} alt="${alt}" width="${w}" height="${h}" loading="lazy" decoding="async">`; },
   feats() {
-    const t = (h, p, L) => `<div class="ft"><h3>${h}</h3><p>${p}</p>${L ? `<ul>${L.map(x => `<li>${x}</li>`).join('')}</ul>` : ''}</div>`, im = this.im;
+    const t = (h, p, L) => `<div class="ft"><h3>${h}</h3><p>${p}</p>${L ? `<ul>${L.map(x => `<li>${x}</li>`).join('')}</ul>` : ''}</div>`, im = this.im.bind(this);
     return `<div class="g6"><h2>特色功能</h2>
     <section class="fr">${im('space', 1500, 955, '立體空間的畫面，各種樂器以圓球排在聽者周圍')}${t('立體空間：讓聲音環繞在身邊', '每一軌都是房間裡的一顆圓球，拖到哪裡，聲音就從哪裡來。', ['前後、左右、高低都能擺放', '鼓組可以逐一擺放每個鼓件', '房間大小、反射聲與距離感都能調整', '戴耳機聽最立體，也有適合喇叭的模式'])}</section>
     <section class="fr rv">${t('和弦助手：不熟樂理也能配和弦', '選好調性，轉盤會標出適合的和弦，並說明每個和弦帶來的感覺。', ['按一下就能試聽，琴鍵上會標出組成音', '七和弦、九和弦與轉位隨時替換', '把和弦排成一串，直接變成 MIDI 片段'])}${im('chord', 1300, 926, '和弦助手的畫面，有五度圈轉盤、琴鍵與和弦進行')}</section>
@@ -25,7 +28,7 @@ const Get = {
   <div class="g1"><div class="gt"><h1 tabindex="-1">下載織音 Loomtone</h1><p>在電腦、手機和平板上編曲。所有樂器都包含在內，沒有網路也能使用。</p>
     <h2>電腦</h2>${bt('win', DL_WIN, '下載 Windows 版', '64 位元的 Windows 10 與 11，約 240 MB')}
     <h2>手機與平板</h2><div class="g2">${bt('and', DL_APK, '下載 Android 版', 'Android 10 以上，約 135 MB')}${bt('ios', own ? '#st-ios' : SITE + '#download', '安裝到 iPhone／iPad', 'iOS 17.5 以上，從 Safari 加入', own)}</div></div>
-    <div class="gp" aria-hidden="true"><i class="gpc"><img src="img/shot-pc.webp" alt="" width="1440" height="900"></i><i class="gta"><img src="img/shot-tab.webp" alt="" width="1080" height="810"></i><i class="gph"><img src="img/shot-ph.webp" alt="" width="390" height="844"></i></div></div>
+    <div class="gp" aria-hidden="true"><i class="gpc"><img ${this.src('pc')} alt="" width="1440" height="900"></i><i class="gta"><img ${this.src('tab')} alt="" width="1080" height="810"></i><i class="gph"><img ${this.src('ph')} alt="" width="390" height="844"></i></div></div>
   ${this.feats()}
   <div class="g3"><h2>從第一個音到完成作品</h2><dl>${[['彈奏與挑選樂器', '取樣鋼琴、弦樂、吉他、貝斯、合成器和多組鼓組，每種音色都能再調整。'], ['先試段落，再排成歌', '在 Session 格子裡試不同的段落，再到編曲頁排成完整的歌。'], ['錄下聲音與演奏', '用麥克風、MIDI 鍵盤或螢幕上的琴鍵錄音，也能把哼唱轉成音符。'], ['邊學邊做', '首頁有新手與進階教學，也能打開示範曲，看看每一軌怎麼編。'], ['需要靈感時', '拖進循環素材與樂句，再改成自己的版本。'], ['帶走作品', '匯出 WAV、MP3、MIDI，或可用 MuseScore 開啟的樂譜。']].map(([a, b]) => `<div><dt>${a}</dt><dd>${b}</dd></div>`).join('')}</dl></div>
   <div class="g4"><h2>安裝步驟</h2><div>
