@@ -3,6 +3,9 @@
 LANGS.es = `
 下載軟體與 App=Descargar la aplicación
 下載頁=Descargas
+使用手冊=Manual de uso
+從安裝、編曲、錄音到匯出，每個功能怎麼操作都能查。=Consulta cómo funciona cada función, desde la instalación y los arreglos hasta la grabación y la exportación.
+開啟使用手冊=Abrir el manual
 下載織音 Loomtone=Descargar Loomtone
 在電腦、手機和平板上編曲。所有樂器都包含在內，沒有網路也能使用。=Crea música en el ordenador, el móvil y la tableta. Incluye todos los instrumentos y funciona sin conexión.
 電腦=Ordenador

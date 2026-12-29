@@ -5,6 +5,8 @@ const WINV = '1.3.0', DL_WIN = `${REL}download/v${WINV}/Loomtone-Setup-${WINV}.e
 const STANDA = !!navigator.standalone || ['standalone', 'fullscreen', 'window-controls-overlay'].some(m => matchMedia(`(display-mode:${m})`).matches);
 const INAPP = !!window.LOCAL || !!window.DESK || STANDA || /LoomtoneApp/.test(navigator.userAgent);
 const DEV = (u => /Android/.test(u) ? 'and' : /iPhone|iPad|iPod/.test(u) || /Macintosh/.test(u) && navigator.maxTouchPoints > 1 ? 'ios' : /Windows NT/.test(u) ? 'win' : /Macintosh/.test(u) ? 'mac' : '')(navigator.userAgent);
+/* 使用手冊是網站上的獨立頁面（web-daw-local/manual 產生）。window.MANUAL 由網站版設定，其他版本連到網站 */
+const manUrl = () => (window.MANUAL ? '' : SITE) + 'manual/' + ({ hans: 'zh-hans/', en: 'en/', ja: 'ja/', ko: 'ko/', es: 'es/' }[LANG] || ''), manLink = t => `<a class="mn" href="${manUrl()}" ${STANDA && window.MANUAL ? '' : 'target="_blank" rel="noopener"'}>${t}</a>`;
 const Get = {
   on: false, packing: '', made: false,
   show(v) { v = v && !INAPP; const e = document.getElementById('get'); this.on = v; e.hidden = !v; if (v && !this.made) { this.made = true; this.draw(e); } if (v) e.scrollTop = 0; else if (this.made) this.filmOff(); },
@@ -21,7 +23,7 @@ const Get = {
     b.onclick = loud; v.onended = () => { quiet(); v.load(); }; v.onerror = () => { if (!src) return; e.querySelector('.fvx').hidden = false; b.hidden = true; v.controls = false; };
     e.querySelector('[data-v=film]').onclick = () => { e.querySelector('#film').scrollIntoView({ block: 'center', behavior: still ? 'auto' : 'smooth' }); go = true; loud(); };
     new IntersectionObserver(L => { if (L[L.length - 1].isIntersecting) { go = false; if (!snd && !still) { load(); v.play().catch(() => { }); } } else if (!v.paused && !go) v.pause(); }, { threshold: .35 }).observe(v);
-    this.filmLang = () => { const p = this.clip('.webp'); if (v.getAttribute('poster') === p) return; v.pause(); quiet(); v.poster = p; if (src) { load(); if (!still) v.play().catch(() => { }); } }; this.filmOff = () => { v.pause(); if (snd) quiet(); };
+    this.filmLang = () => { const p = this.clip('.webp'); document.querySelectorAll('#get a.mn').forEach(a => { a.href = manUrl(); }); if (v.getAttribute('poster') === p) return; v.pause(); quiet(); v.poster = p; if (src) { load(); if (!still) v.play().catch(() => { }); } }; this.filmOff = () => { v.pause(); if (snd) quiet(); };
   },
   relang() { if (this.made) this.filmLang(); if (this.made) document.querySelectorAll('#get img[data-s]').forEach(e => { e.src = this.file(e.dataset.s); }); },
   im(k, w, h, alt) { return `<img class="fi f-${k}" ${this.src('f-' + k)} alt="${alt}" width="${w}" height="${h}" loading="lazy" decoding="async">`; },
@@ -50,7 +52,8 @@ const Get = {
     ${this.steps('ios', 'iPhone 與 iPad', [['用 Safari 開啟', `在 iPhone 或 iPad 的 Safari 輸入 <b data-notx>${SITE.replace(/^https:..|\/$/g, '')}</b>`], ['加入主畫面', '按分享按鈕，選「加入主畫面」，再按「加入」。'], ['下載音源', '從主畫面開啟，在首頁按「下載全部音源」。完成後沒有網路也能使用。']], '有新版時，連上網路開啟就會更新，專案會保留。')}
   </div></div>
   <div class="g5"><div><h2>把作品搬到另一台裝置</h2><p>每台裝置的專案分開保存。在原本的裝置匯出「專案檔」，再到新裝置的首頁按「開啟舊檔」。</p></div>
-    <div><h2>Mac，或不想安裝軟體</h2><p>下載離線網頁版，約 183 MB。解壓縮後，在「織音 Loomtone.html」上按右鍵，選擇用 Chrome 開啟。</p><button data-a="getlocal">下載離線網頁版</button></div></div>`;
+    <div><h2>Mac，或不想安裝軟體</h2><p>下載離線網頁版，約 183 MB。解壓縮後，在「織音 Loomtone.html」上按右鍵，選擇用 Chrome 開啟。</p><button data-a="getlocal">下載離線網頁版</button></div>
+    <div><h2>使用手冊</h2><p>從安裝、編曲、錄音到匯出，每個功能怎麼操作都能查。</p>${manLink('開啟使用手冊')}</div></div>`;
     this.filmOn(e); e.querySelector('a[href="#st-ios"]')?.addEventListener('click', v => { v.preventDefault(); const d = document.getElementById('st-ios'); d.open = true; d.scrollIntoView({ block: 'start', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' }); });
   },
 };

@@ -7,6 +7,9 @@ let LANG = (() => { try { const l = localStorage.getItem('webdaw.lang'); return 
 const EN_SRC = `
 下載軟體與 App=Download the app
 下載頁=Downloads
+使用手冊=User manual
+從安裝、編曲、錄音到匯出，每個功能怎麼操作都能查。=Look up how every feature works, from installing and arranging to recording and exporting.
+開啟使用手冊=Open the manual
 下載織音 Loomtone=Download Loomtone
 在電腦、手機和平板上編曲。所有樂器都包含在內，沒有網路也能使用。=Make music on your computer, phone and tablet. Every instrument is included, and it works offline.
 電腦=Computer
