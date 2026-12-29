@@ -422,8 +422,9 @@ class Engine {
   automate(tr, s, sp, t, spb) {
     const c = STEP * spb / 3, gb = this.gb, A = this.autoOf(tr, s, sp, gb), B = this.autoOf(tr, s, sp + STEP, gb + STEP, true) || tr, g = A.cg, l = s.cl, fresh = s.asp == null;
     const jump = !fresh && (Math.abs(s.asp - sp) > EPS || !g !== !l || g && (g.clip !== l.clip || !g.hold !== !l.hold || Math.abs(g.pos - l.pos) > 1e-3)); s.asp = sp + STEP; s.cl = B.cg;
-    /* 剛開始播放或循環跳回時，先在聲音出來之前就定位，否則開頭會用推桿的音量響一下，漸強聽起來就像突然變大聲 */
-    if (fresh || jump) { const now = this.ctx.currentTime, u = Math.max(now, t - (fresh && this.src(s.rt) === 'a' ? .05 : .012)), w = Math.max(.001, (t - u) / 6); if (fresh && this.autoCount(A)) for (const q of this.mixQ(s)) q.cancelScheduledValues(u); s.dev(tr, autoEff(A, sp), fresh && s.rel > u ? s.rel + .001 : u, w); this.autoRel(tr, s, A, u, w); this.autoMix(A, s, sp, u, w); s.rel = 0; }
+    /* 剛開始播放或循環跳回時，先在聲音出來之前就定位，否則開頭會用推桿的音量響一下，漸強聽起來就像突然變大聲。
+       取消排程會連推桿的初始值一起清掉，所以沒有自動化的參數要由 autoRel 補回來，匯出才不會忽略音量 */
+    if (fresh || jump) { const now = this.ctx.currentTime, u = Math.max(now, t - (fresh && this.src(s.rt) === 'a' ? .05 : .012)), w = Math.max(.001, (t - u) / 6); if (fresh && this.autoCount(A)) { for (const q of this.mixQ(s)) q.cancelScheduledValues(u); s.mk = [...AMIX]; } s.dev(tr, autoEff(A, sp), fresh && s.rel > u ? s.rel + .001 : u, w); this.autoRel(tr, s, A, u, w); this.autoMix(A, s, sp, u, w); s.rel = 0; }
     s.dev(tr, autoEff(B, sp + STEP), AHOLD.has(tr.id) ? this.ctx.currentTime + .005 : t, c); this.autoRel(tr, s, B, t, c); this.autoMix(B, s, sp + STEP, t, c);
   }
   /* 不再由自動化控制的混音參數回到推桿的位置 */
