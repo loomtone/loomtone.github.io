@@ -52,7 +52,7 @@ if (location.protocol === 'file:' || navigator.standalone || /LoomtoneApp/.test(
 </section>
 <div id="toast" role="status"></div>
 <dialog id="dlg"></dialog>
-<input id="fileIn" type="file" hidden multiple accept="audio/*,.json">
+<input id="fileIn" type="file" hidden multiple accept="audio/*,.loomtone,.json">
 <script src="js/lang.js"></script>
 <script src="js/engine.js"></script>
 <script src="js/voices.js"></script>
