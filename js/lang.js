@@ -3,7 +3,7 @@
    英文的表在這個檔案裡，其他語言在 lang-代號.js，選到才載入，表裡沒有的字（例如音色名稱）用英文代替。
    {} 代表任意文字，{#} 代表數字。使用者自己取的名稱不在表裡，會原樣顯示。 */
 const LANGL = [['zh', '繁體中文', 'zh-Hant'], ['hans', '简体中文', 'zh-Hans'], ['en', 'English', 'en'], ['ja', '日本語', 'ja'], ['ko', '한국어', 'ko'], ['es', 'Español', 'es']], LANGS = {};
-let LANG = (() => { try { const l = localStorage.getItem('webdaw.lang'); return LANGL.some(x => x[0] === l) ? l : 'zh'; } catch { return 'zh'; } })();
+let LANG = window.LANG0 || 'zh';   // index.html 開頭決定
 const EN_SRC = `
 所有設定=All settings
 開始使用=Get started

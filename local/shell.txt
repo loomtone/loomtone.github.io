@@ -6,13 +6,22 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <link rel="icon" type="image/svg+xml" href="logo.svg">
 <link rel="stylesheet" href="css/style.css">
+<script>
+/* 介面語言：選過就照選的；第一次來依瀏覽器的語言順序，六種都不符合用英文。以前就用過但沒選過的人、搜尋引擎維持繁體中文 */
+window.LANG0 = (() => {
+  let s = null, old = false; try { s = localStorage.getItem('webdaw.lang'); old = Object.keys(localStorage).some(k => k.startsWith('webdaw.')); } catch { }
+  if (/^(zh|hans|en|ja|ko|es)$/.test(s)) return s; if (/bot|crawl|spider|slurp|Google-InspectionTool/i.test(navigator.userAgent)) return 'zh';
+  const pick = t => { const p = t.toLowerCase().split(/[-_]/); return p[0] === 'zh' ? !p.includes('hant') && p.some(x => /^(hans|cn|sg|my)$/.test(x)) ? 'hans' : 'zh' : /^(en|ja|ko|es)$/.test(p[0]) ? p[0] : ''; }, L = [...navigator.languages || []].filter(Boolean);
+  const l = old || !L.length ? 'zh' : L.map(pick).find(Boolean) || 'en'; try { localStorage.setItem('webdaw.lang', l); } catch { } return l;
+})();
+</script>
 <script>try { for (const k of ['mode', 'accent']) { const v = localStorage.getItem('webdaw.' + k); if (v) document.documentElement.dataset[k] = v; } if (localStorage.getItem('webdaw.accent') === 'custom') document.documentElement.style.setProperty('--acc', localStorage.getItem('webdaw.accentv')); } catch { } if (location.hash === '#studio') document.documentElement.dataset.studio = '';</script>
 </head>
 <body>
 <script>
 /* 軟體版的載入畫面：在自己電腦開啟的檔案、加到主畫面的 App、包成軟體的版本才會出現。線的長度就是載入進度 */
 if (location.protocol === 'file:' || navigator.standalone || /LoomtoneApp/.test(navigator.userAgent) || ['standalone', 'fullscreen', 'window-controls-overlay'].some(m => matchMedia(`(display-mode:${m})`).matches)) {
-  let lg = 'zh'; try { lg = localStorage.getItem('webdaw.lang') || 'zh'; } catch { }
+  const lg = window.LANG0;
   const T = { zh: ['正在準備樂器', '載入時間比平常久，請再等一下'], hans: ['正在准备乐器', '加载时间比平常久，请再等一下'], en: ['Getting the instruments ready', 'This is taking longer than usual'], ja: ['楽器を準備しています', '通常より時間がかかっています'], ko: ['악기를 준비하고 있습니다', '평소보다 오래 걸리고 있습니다'], es: ['Preparando los instrumentos', 'Está tardando más de lo normal'] }[lg] || [], el = document.createElement('div'); el.id = 'splash'; el.setAttribute('data-notx', '');
   const W = innerWidth, H = innerHeight, tall = H > W, g = Math.max(64, Math.min(W, H) / (tall ? 5 : 6.5)), bw = g * .56, th = g * .3, nx = Math.ceil(W / g) + 1, x0 = (W - (nx - 1) * g) / 2, art = H * (tall ? .62 : .66), C = ['#ff9468', '#ffd15c', '#6fdc98', '#f590d6', '#7fd0ff'], ny = 5, gy = art / (ny + .4);
   const Y = (j, x) => gy * (j + .75) + Math.sin(x / g * .9 + j * 1.7) * th * .32, bar = i => { const a = [.5, -.35, .15, -.6, .3, 0, -.2][i % 7] * g; return [x0 + i * g - bw / 2, -g + a, bw, art + g - a * .4]; };

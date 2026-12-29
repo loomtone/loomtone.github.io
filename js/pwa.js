@@ -39,7 +39,7 @@
     },
     onUpdate(f) { tell = f; ready(); }, check() { tell({ s: 'busy' }); Promise.resolve(reg?.update()).then(() => { if (reg?.waiting) ready(); else if (reg?.installing) tell({ s: 'load' }); else tell({ s: reg ? 'none' : 'error' }); }, () => tell({ s: 'error' })); },
     install() { reg?.waiting?.postMessage('go'); },
-    home() { const all = localStorage.getItem('loomtone.all') === '1'; return `<div class="dl" id="snd" data-notx><h2>${w(all ? 5 : 2)}</h2><p>${w(all ? 6 : err ? 7 : 3)}</p>${all ? '' : `<button type="button" id="sndB" ${pct ? 'disabled' : ''}>${pct || w(2)}</button>`}</div>`; },
+    home() { let all = false; try { all = localStorage.getItem('loomtone.all') === '1'; } catch { } return `<div class="dl" id="snd" data-notx><h2>${w(all ? 5 : 2)}</h2><p>${w(all ? 6 : err ? 7 : 3)}</p>${all ? '' : `<button type="button" id="sndB" ${pct ? 'disabled' : ''}>${pct || w(2)}</button>`}</div>`; },
   };
   const redraw = () => { const e = document.getElementById('snd'); if (e) e.outerHTML = DESK.home(); };
   document.addEventListener('click', async e => {
