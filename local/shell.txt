@@ -27,7 +27,7 @@ if (location.protocol === 'file:' || navigator.standalone || /LoomtoneApp/.test(
   requestAnimationFrame(step);
 }
 </script>
-<section id="home" aria-label="首頁"><div class="hl"></div><div class="art"></div></section>
+<section id="home" aria-label="首頁"><div class="hl"></div><div class="art"></div><div class="ftw"></div></section>
 <section id="get" aria-label="下載頁" hidden></section>
 <header id="bar" role="toolbar" aria-label="控制列"></header>
 <div id="main">
@@ -87,6 +87,7 @@ if (location.protocol === 'file:' || navigator.standalone || /LoomtoneApp/.test(
 <script src="js/pitch.js"></script>
 <script src="js/scan.js"></script>
 <script src="js/get.js"></script>
+<script src="js/foot.js"></script>
 <script src="js/app.js"></script>
 </body>
 </html>

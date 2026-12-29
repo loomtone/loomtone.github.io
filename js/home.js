@@ -9,17 +9,39 @@ function homeMini(p) {
   return `<svg class="mini" viewBox="0 0 ${n(Math.max(W, 1))} ${Math.max(T.length, 1)}" preserveAspectRatio="none" aria-hidden="true">${R.map(([x, y, w, c]) => `<rect x="${n(x)}" y="${y + .1}" width="${n(w)}" height=".8" fill="${c}"/>`).join('')}</svg>`;
 }
 
-/* 織布圖：直的是音量柱，橫的是音軌的線，一上一下交錯 */
+/* 織布圖：直的是音量柱，橫的是音軌的線，一上一下交錯。滑鼠會撥動線、讓柱子升起，點一下有波紋 */
 const Weave = {
-  col: ['#ff9468', '#ffd166', '#6fdc9b', '#f58fd6', '#7fd0ff', '#ff9468', '#ffd166'], el: null, raf: 0,
-  H: [582, 818, 360, 830, 590, 810, 350, 582], y: j => 150 + j * 118,
-  path(j, t) { let d = ''; for (let x = -40; x <= 840; x += 40) d += (d ? 'L' : 'M') + x + ' ' + (this.y(j) + Math.sin(x / 118 + j * 1.7 + t) * 15 + Math.sin(x / 61 - j + t * .6) * 5).toFixed(1); return d; },
+  col: ['#ff9468', '#ffd166', '#6fdc9b', '#f58fd6', '#7fd0ff', '#ff9468', '#ffd166'], el: null, raf: 0, on: false, see: true, N: 45,
+  H: [582, 818, 360, 830, 590, 810, 350, 582], y: j => 150 + j * 118, X: i => 50 + i * 100,
   mount(box) {
-    const X = i => 50 + i * 100, bar = (i, a) => `<rect x="${X(i) - 23}" y="${500 - this.H[i] / 2}" width="46" height="${this.H[i]}" rx="23" ${a || ''}/>`;
-    let s = `<g fill="#fff">${this.H.map((_, i) => bar(i)).join('')}</g>`;
-    this.col.forEach((c, j) => { s += `<path data-j="${j}" class="wh"/><path data-j="${j}" stroke="${c}" stroke-width="30"/>`; this.H.forEach((h, i) => { if ((i + j) % 2 || Math.abs(this.y(j) - 500) > h / 2 - 73) return; const y = this.y(j) - 50; s += `<rect class="wg" x="${X(i) - 33}" y="${y}" width="66" height="100"/><rect x="${X(i) - 23}" y="${y - 1}" width="46" height="102" fill="#fff"/>`; }); });
-    box.innerHTML = `<svg viewBox="0 0 800 1000" preserveAspectRatio="xMidYMid slice" aria-hidden="true">${s}</svg>`; this.el = [...box.querySelectorAll('path')]; this.draw(0);
+    const X = this.X, G = [];
+    let s = `<g fill="#fff">${this.H.map((h, i) => `<rect class="wb" x="${X(i) - 23}" y="${500 - h / 2}" width="46" height="${h}" rx="23"/>`).join('')}</g>`;
+    this.col.forEach((c, j) => { s += `<path class="wh"/><path stroke="${c}" stroke-width="30"/>`; this.H.forEach((h, i) => { if ((i + j) % 2 || Math.abs(this.y(j) - 500) > h / 2 - 73) return; const y = this.y(j) - 50; G.push([j, (X(i) + 40) / 20]); s += `<g class="wx"><rect class="wg" x="${X(i) - 33}" y="${y}" width="66" height="100"/><rect x="${X(i) - 23}" y="${y - 1}" width="46" height="102" fill="#fff"/></g>`; }); });
+    box.innerHTML = `<svg viewBox="0 0 800 1000" preserveAspectRatio="xMidYMid slice" aria-hidden="true">${s}</svg>`; const q = c => [...box.querySelectorAll(c)]; this.svg = box.firstChild; this.el = q('path'); this.bars = q('.wb'); this.gx = q('.wx').map((e, n) => [e, ...G[n]]);
+    this.d = this.col.map(() => new Float32Array(this.N)); this.v = this.col.map(() => new Float32Array(this.N)); this.b = new Float32Array(8); this.bv = new Float32Array(8); this.rings = []; this.px = null; this.draw(0);
+    this.still = matchMedia('(prefers-reduced-motion: reduce)'); this.still.addEventListener('change', () => { this.rest(); this.go(); }); new IntersectionObserver(L => { this.see = L.at(-1).isIntersecting; this.go(); }).observe(box);
+    const at = e => { const m = this.svg.getScreenCTM(); return m && [(e.clientX - m.e) / m.a, (e.clientY - m.f) / m.d]; };
+    box.addEventListener('pointermove', e => { if (!this.raf) return; const p = at(e); if (!p) return; const o = this.px; this.px = p; if (o) this.pluck(o, p); }, { passive: true });
+    for (const n of ['pointerleave', 'pointercancel']) box.addEventListener(n, () => { this.px = null; });
+    box.addEventListener('pointerup', e => { if (e.pointerType !== 'mouse') this.px = null; }); box.addEventListener('click', e => { const p = at(e); if (p) this.ring(...p); });
   },
-  draw(t) { for (const p of this.el) p.setAttribute('d', this.path(+p.dataset.j, t)); },
-  run(on) { cancelAnimationFrame(this.raf); if (!on || !this.el || matchMedia('(prefers-reduced-motion: reduce)').matches) return; const f = n => { this.draw(n / 1700); this.raf = requestAnimationFrame(f); }; this.raf = requestAnimationFrame(f); },
+  /* 經過線的附近就把它往移動的方向撥 */
+  pluck([ox, oy], [x, y]) { const m = Math.max(-60, Math.min(60, y - oy)); if (Math.abs(m) < .3) return; this.col.forEach((_, j) => { const h = this.y(j), n = Math.min(Math.abs(y - h), Math.abs(oy - h), (y - h) * (oy - h) < 0 ? 0 : 1e9), w = Math.exp(-n * n / 1800) * m * 15; if (Math.abs(w) < 4) return; for (let k = 1; k < this.N - 1; k++) { const g = (k * 20 - 40 - x) / 70; if (Math.abs(g) < 2.6) this.v[j][k] += w * Math.exp(-g * g); } }); },
+  ring(x, y) { if (this.raf && this.rings.length < 5) this.rings.push({ x, y, t: 0 }); },
+  step(h) {
+    this.rings = this.rings.filter(r => (r.t += h) < 1.7);
+    for (const r of this.rings) { const R = r.t * 640, a = (1 - r.t / 1.7) * h; this.col.forEach((_, j) => { const dy = this.y(j) - r.y, D = this.v[j]; for (let k = 1; k < this.N - 1; k++) { const q = (Math.hypot(k * 20 - 40 - r.x, dy) - R) / 48; if (q * q < 6) D[k] += Math.exp(-q * q) * a * 5200 * (dy < 0 ? -1 : 1); } }); for (let i = 0; i < 8; i++) { const q = (Math.abs(this.X(i) - r.x) - R) / 60; if (q * q < 6) this.bv[i] += Math.exp(-q * q) * a * 6500; } }
+    for (let j = 0; j < 7; j++) { const d = this.d[j], v = this.v[j]; for (let k = 1; k < this.N - 1; k++) v[k] += (1100 * (d[k - 1] - 2 * d[k] + d[k + 1]) - 130 * d[k] - 3.4 * v[k]) * h; for (let k = 1; k < this.N - 1; k++) { d[k] += v[k] * h; if (Math.abs(d[k]) > 46) { d[k] = Math.sign(d[k]) * 46; v[k] *= -.3; } } }
+    for (let i = 0; i < 8; i++) { const g = this.px ? (this.X(i) - this.px[0]) / 105 : 9, to = 74 * Math.exp(-g * g); this.bv[i] += (170 * (to - this.b[i]) - 11 * this.bv[i]) * h; this.b[i] = Math.max(-12, Math.min(80, this.b[i] + this.bv[i] * h)); }
+  },
+  draw(t) {
+    for (let j = 0; j < 7; j++) { let s = ''; for (let k = 0; k < this.N; k++) { const x = k * 20 - 40; s += (k ? 'L' : 'M') + x + ' ' + (this.y(j) + Math.sin(x / 118 + j * 1.7 + t) * 15 + Math.sin(x / 61 - j + t * .6) * 5 + this.d[j][k]).toFixed(1); } this.el[j * 2].setAttribute('d', s); this.el[j * 2 + 1].setAttribute('d', s); }
+    for (const [e, j, k] of this.gx) { const i = k | 0, f = k - i, y = this.d[j][i] * (1 - f) + this.d[j][i + 1] * f; if (e.y0 !== (e.y0 = Math.round(y * 10) / 10)) e.setAttribute('transform', `translate(0 ${e.y0})`); }
+    this.bars.forEach((e, i) => { const h = Math.round((this.H[i] + this.b[i] * 2) * 10) / 10; if (e.h0 === h) return; e.h0 = h; e.setAttribute('y', 500 - h / 2); e.setAttribute('height', h); });
+  },
+  rest() { for (const a of [...this.d, ...this.v, this.b, this.bv]) a.fill(0); this.rings = []; this.px = null; this.draw(0); },
+  /* 只有看得到首頁時才動；分頁在背景時瀏覽器不會呼叫 */
+  go() { cancelAnimationFrame(this.raf); this.raf = 0; if (!this.on || !this.el || !this.see || this.still.matches) return; let z = 0; const f = n => { const e = Math.min(.05, (n - (z || n)) / 1000), c = Math.ceil(e * 120); z = n; for (let i = 0; i < c; i++) this.step(e / c); this.draw(n / 1700); this.raf = requestAnimationFrame(f); }; this.raf = requestAnimationFrame(f); },
+  run(on) { this.on = on; if (!on) this.px = null; this.go(); },
 };
+document.addEventListener('pointerover', e => { const b = e.pointerType === 'mouse' && e.target.closest?.('#home .go'); if (b && !b.contains(e.relatedTarget)) Weave.ring(-60, 500); });

@@ -69,7 +69,6 @@
   const yes = async (h, p, b) => (await H.dlg(`<div data-notx><h3>${H.esc(h)}</h3><p>${H.esc(p)}</p><div class="row"><button type="button" data-a="dclose">${w(12)}</button><button class="on" value="ok">${b}</button></div></div>`))?.v === 'ok';
   window.CLOUD = {
     start(h) { H = h; ls('loomtone.auth', null); ls('loomtone.st', null); if (tok) list().catch(oops); else if (NAT && ls('loomtone.acct')) { me = ls('loomtone.acct'); renew().then(list).catch(() => { tok = null; redraw(); }); } redraw(); },
-    foot: () => `<p class="cldf" data-notx><a href="${NAT ? 'https://loomtone.github.io/' : ''}privacy.html" target="_blank" rel="noopener">${w(29)}</a></p>`,
     home() {
       if (!ID || !H) return ''; if (!tok) return `<div class="dl" id="cld" data-notx><h2>${w(0)}</h2><p>${w(1)}</p><button type="button" data-cld="in">${w(2)}</button></div>`;
       const d = busy ? 'disabled' : '', E = H.esc, dt = f => { const m = new Date(f.modifiedTime); return isNaN(m) ? '' : m.toLocaleString(document.documentElement.lang, { dateStyle: 'medium', timeStyle: 'short' }); };
