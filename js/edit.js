@@ -54,7 +54,7 @@ function cutClip(t, a, at) {
 }
 /* 變成 f 倍長：2 是慢一半，.5 是快一倍 */
 function scaleClip(a, f, beats) {
-  const c = a.clip = { ...structuredClone(a.clip), id: uid() }; if (c.notes) c.notes.forEach(n => { n.s *= f; n.d *= f; delete n.sw; }); else { if (c.warp === 'raw') { c.sb = beats; c.warp = 'beats'; } c.sb *= f; }
+  const c = a.clip = { ...structuredClone(a.clip), id: uid() }; if (c.notes) c.notes.forEach(n => { n.s *= f; n.d *= f; delete n.sw; }); if (c.chs) c.chs = c.chs.map(h => ({ ...h, s: h.s * f, d: h.d * f })); if (!c.notes) { if (c.warp === 'raw') { c.sb = beats; c.warp = 'beats'; } c.sb *= f; }
   scaleA(c, f); c.len *= f; a.len *= f; a.off *= f; for (const k of ['fi', 'fo']) if (a[k]) a[k] *= f;
 }
 

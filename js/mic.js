@@ -10,7 +10,7 @@ class Mic {
   }
   async _open() {
     const c = this.ctx, get = dev => navigator.mediaDevices.getUserMedia({ audio: { ...(dev ? { deviceId: { exact: dev } } : {}), ...(this.o.ch ? { channelCount: { ideal: 2 } } : {}), echoCancellation: this.o.proc, noiseSuppression: this.o.proc, autoGainControl: this.o.proc } });
-    let st; try { st = await get(this.o.dev); } catch (e) { if (this.o.dev && /OverconstrainedError|NotFoundError/.test(e.name)) { this.o.dev = ''; st = await get(''); } else throw e; }
+    let st; const X = window.BTX, want = X ? await X.pick(this.o.dev) : this.o.dev; try { st = await get(want); } catch (e) { if (want && /OverconstrainedError|NotFoundError/.test(e.name)) { if (X) X.miss(); else this.o.dev = ''; st = await get(''); } else throw e; }
     this.stream = st; this.track = st.getAudioTracks()[0]; this.src = c.createMediaStreamSource(st); const sink = this.sink = G(c, 0); sink.connect(c.destination);
     const got = (t, d) => this.push(t, d);
     try { await (this.mod ||= c.audioWorklet.addModule('js/recorder.js')); this.node = new AudioWorkletNode(c, 'mic-tap'); this.node.port.onmessage = e => got(e.data.t, e.data.d); }
@@ -18,9 +18,9 @@ class Mic {
     /* 錄音介面常把兩個插孔當成左右聲道送來；指定聲道時只取那一個 */
     const tap = this.tap = G(c); if (this.o.ch) { const sp = this.sp = c.createChannelSplitter(2); this.src.connect(sp); sp.connect(tap, this.track.getSettings?.().channelCount === 1 ? 0 : +this.o.ch - 1); } else this.src.connect(tap);
     tap.connect(this.node).connect(sink); tap.connect(this.mon); this.track.onended = () => { this.close(); this.onend?.(); };
-    this.on = true; this.devs = (await navigator.mediaDevices.enumerateDevices().catch(() => [])).filter(d => d.kind === 'audioinput' && d.deviceId); return true;
+    this.on = true; this.devs = (await navigator.mediaDevices.enumerateDevices().catch(() => [])).filter(d => d.kind === 'audioinput' && d.deviceId); X?.opened(this); return true;
   }
-  close() { if (!this.on) return; this.on = false; this.track.onended = null; this.stream.getTracks().forEach(t => t.stop()); this.src.disconnect(); this.sp?.disconnect(); this.sp = null; this.tap.disconnect(); this.node.disconnect(); if (this.node.port) this.node.port.onmessage = null; this.sink.disconnect(); this.level = 0; if (!this.busy) this.chunks = []; }
+  close() { if (!this.on) return; this.on = false; this.track.onended = null; this.stream.getTracks().forEach(t => t.stop()); this.src.disconnect(); this.sp?.disconnect(); this.sp = null; this.tap.disconnect(); this.node.disconnect(); if (this.node.port) this.node.port.onmessage = null; this.sink.disconnect(); window.BTX?.closed(this); this.level = 0; if (!this.busy) this.chunks = []; }
   /* 監聽：把輸入送進指定音軌的效果鏈，可以同時送多軌。開關時淡入淡出，避免爆音 */
   route(strips) {
     for (const s of strips) if (!this.outs.has(s)) { const g = G(this.ctx, 0); this.mon.connect(g).connect(s.in); this.outs.set(s, g); soft(g.gain, 1, this.ctx); }

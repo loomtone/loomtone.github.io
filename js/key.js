@@ -36,6 +36,7 @@ function shiftKey(P, from, to, dir, ids, beatsOf) {
   for (const t of P.tracks) {
     if (!ids.has(t.id) || isDrum(t)) continue;
     for (const c of clipsOf(t)) {
+      if (c.chs) { if (from.type !== to.type) delete c.chs; else for (const h of c.chs) h.k = h.k.map(p => ((p + st) % 12 + 12) % 12), h.n = h.n.replace(/(^|\/)([A-G][♯♭]?)/g, (_, b, r) => b + (keyPos(to) >= 6 ? ['C', 'D♭', 'D', 'E♭', 'E', 'F', 'G♭', 'G', 'A♭', 'A', 'B♭', 'B'] : ['C', 'C♯', 'D', 'D♯', 'E', 'F', 'F♯', 'G', 'G♯', 'A', 'B♭', 'B'])[((notePc(r) + st) % 12 + 12) % 12]); }
       if (c.notes) for (const n of c.notes) n.p = keyPitch(n.p, from, to, st);
       else if (c.sample && st) { if (c.warp !== 'beats') { c.sb = beatsOf(c) || c.sb; c.warp = 'beats'; } let v = (c.tr || 0) + st; if (v > 24) v -= 12; if (v < -24) v += 12; c.tr = v; }
     }
