@@ -550,7 +550,7 @@ function placeClip(tr, a) { clearRange(tr, a.start, a.start + a.len, new Set([a.
 
 /* ───── 匯出 ───── */
 /* dry：不經過最後的限幅器，用來把片段轉成音訊。開頭有 0.05 秒的預備時間 */
-async function renderBuf(P, from, to, { scene, prog, dry, tail = 2.5, sr = 44100 } = {}) {
+async function renderBuf(P, from, to, { scene, prog, dry, tail = 2.5, sr = 44100, ab } = {}) {
   const base = tail; tail = Math.max(tail, fullTail(new OfflineAudioContext(1, 1, sr), P.tracks));
   if (scene != null && varT(P)) P = { ...P, marks: [] }; const dur = secAt(P, to) - secAt(P, from) + tail, Off = window.OfflineAudioContext || window.webkitOfflineAudioContext, ctx = new Off(2, Math.ceil((dur + .06) * sr), sr);
   if ([...P.tracks, ...(P.groups || []), ...P.returns, P.master].some(t => t.fx.some(f => f.on && FX[f.type].wk))) await fxMod(ctx).job;
@@ -560,9 +560,10 @@ async function renderBuf(P, from, to, { scene, prog, dry, tail = 2.5, sr = 44100
   /* 有裝置自動化時每 0.1 秒停一次，讓不能預排的參數也對準時間 */
   const fine = [...P.tracks, ...(P.groups || []), ...P.returns, P.master].some(t => [t.auto, ...(t.arr || []).map(a => a.clip.auto), ...(t.clips || []).map(c => c?.auto)].some(A => A && Object.keys(A).some(k => k.includes(':') && A[k].length))), H = fine ? .1 : 1, LA = fine ? .15 : .3;
   let fin = false; const fill = t => { while (e.sp < to - EPS && e.nt < t) e.chunk(); if (!fin && e.sp >= to - EPS) { fin = true; for (const s of e.strips.values()) e.stopSrc(s, e.nt); } };
-  let lazy = !!ctx.suspend; if (lazy) try { for (let k = 1; k * H < Math.min(dur, dur - tail + .5); k++) { const t = k * H; ctx.suspend(t).then(async () => { try { fill(t + H + LA); if (fine) await fxAck(e); prog?.(t / dur); } finally { ctx.resume(); } }); } } catch { lazy = false; }
+  let lazy = !!ctx.suspend; if (lazy) try { for (let k = 1; k * H < Math.min(dur, dur - tail + .5); k++) { const t = k * H; ctx.suspend(t).then(async () => { if (ab?.on) return; try { fill(t + H + LA); if (fine) await fxAck(e); prog?.(t / dur); } finally { ctx.resume(); } }); } } catch { lazy = false; }
   fill(lazy ? H + LA : Infinity);
-  const out = await ctx.startRendering(); if (tail <= base) return out;
+  /* 取消時停在暫停點，不再往下算 */
+  if (ab?.on) throw new Error('abort'); const run = ctx.startRendering(), out = ab ? await Promise.race([run, new Promise((_, no) => { ab.stop = () => { ab.on = true; no(new Error('abort')); }; })]) : await run; if (tail <= base) return out;
   /* 為了完整播放而多算的尾巴，沒有聲音的部分剪掉 */
   let n = Math.ceil((dur - tail + base + .06) * sr); for (let i = 0; i < 2; i++) { const d = out.getChannelData(i); let k = d.length; while (k > n && Math.abs(d[k - 1]) < 1e-4) k--; n = Math.max(n, k); } if (n >= out.length) return out;
   const cut = new AudioBuffer({ length: n, sampleRate: sr, numberOfChannels: 2 }); for (let i = 0; i < 2; i++) cut.copyToChannel(out.getChannelData(i).subarray(0, n), i); return cut;
@@ -582,7 +583,8 @@ function renderMidi(P, a = 0, b = 1e9, sc = null) {
   const T = 480, vl = n => { const o = [n & 127]; while (n >>= 7) o.unshift(n & 127 | 128); return o; }, u32 = n => [n >>> 24, n >> 16 & 255, n >> 8 & 255, n & 255], str = s => [...new TextEncoder().encode(s)];
   const trk = ev => { ev.sort((a, b) => a[0] - b[0] || a[2] - b[2]); let l = 0; const d = []; for (const [t, m] of ev) { d.push(...vl(t - l), ...m); l = t; } d.push(0, 255, 47, 0); return [...str('MTrk'), ...u32(d.length), ...d]; };
   const at = sc == null && P.marks || [], ms = P.tracks.filter(t => t.type === 'midi'), tp = (x, b) => { const us = Math.round(6e7 / b); return [x, [255, 81, 3, us >> 16 & 255, us >> 8 & 255, us & 255], 0]; }, sg = (x, s) => [x, [255, 88, 4, s, 2, 24, 8], 0], k = at.filter(m => m.t > a + EPS && m.t < b - EPS), X = m => Math.round((m.t - a) * T);
-  const out = [trk([tp(0, at.length ? bpmAt(P, a) : P.bpm), sg(0, at.length ? barAt(P, a).s : P.sig), ...k.filter(m => m.bpm).map(m => tp(X(m), m.bpm)), ...k.filter(m => m.sig).map(m => sg(X(m), m.sig)), ...at.filter(m => m.n && m.t > a - EPS && m.t < b - EPS).map(m => { const s = str(tx(m.n)); return [Math.max(0, X(m)), [255, 6, ...vl(s.length), ...s], 0]; })])];
-  let cnt = 0; ms.forEach((t, i) => { const ch = t.inst.type === 'drum' ? 9 : i % 15 + (i % 15 > 8), nm = str(tx(t.name)), ev = [[0, [255, 3, ...vl(nm.length), ...nm], -1]]; for (const n of scoreNotes(t, a, b, sc)) { cnt++; ev.push([Math.round(n.s * T), [144 | ch, n.p, n.v], 1], [Math.max(Math.round(n.s * T) + 1, Math.round(n.e * T)), [128 | ch, n.p, 0], 0]); } out.push(trk(ev)); });
+  /* 第一軌標明是織音寫的，再匯入時鼓組格子才會放回原位；每軌附上最接近的 GM 音色編號 */
+  const out = [trk([[0, [255, 1, 8, ...str('Loomtone')], -1], tp(0, at.length ? bpmAt(P, a) : P.bpm), sg(0, at.length ? barAt(P, a).s : P.sig), ...k.filter(m => m.bpm).map(m => tp(X(m), m.bpm)), ...k.filter(m => m.sig).map(m => sg(X(m), m.sig)), ...at.filter(m => m.n && m.t > a - EPS && m.t < b - EPS).map(m => { const s = str(tx(m.n)); return [Math.max(0, X(m)), [255, 6, ...vl(s.length), ...s], 0]; })])];
+  let cnt = 0; ms.forEach((t, i) => { const ch = t.inst.type === 'drum' ? 9 : i % 15 + (i % 15 > 8), nm = str(tx(t.name)), ev = [[0, [255, 3, ...vl(nm.length), ...nm], -1]]; if (ch !== 9) ev.push([0, [192 | ch, scoreInst(t)[2] - 1], -.5]); for (const n of scoreNotes(t, a, b, sc)) { cnt++; ev.push([Math.round(n.s * T), [144 | ch, n.p, n.v], 1], [Math.max(Math.round(n.s * T) + 1, Math.round(n.e * T)), [128 | ch, n.p, 0], 0]); } out.push(trk(ev)); });
   if (!cnt) return null; return new Blob([new Uint8Array([...str('MThd'), 0, 0, 0, 6, 0, 1, 0, out.length, T >> 8, T & 255, ...out.flat()])], { type: 'audio/midi' });
 }

@@ -30,5 +30,5 @@ if (window.DESK) {
     const b = e.target.closest?.('[data-up]'); if (!b) return; e.stopPropagation(); const k = b.dataset.up;
     if (k === 'check') DESK.check(); else if (k === 'later') { shut = st.v; draw(); tell(t(10)); } else if (document.querySelector('.recing')) tell(t(9)); else { b.disabled = true; DESK.install(); }
   }, true);
-  DESK.onUpdate(x => { st = x; draw(); }); new MutationObserver(draw).observe(document.getElementById('dlg'), { childList: true }); new MutationObserver(draw).observe(document.documentElement, { attributes: true, attributeFilter: ['lang'] });
+  window.UPD = { say, st: () => st }; DESK.onUpdate(x => { st = x; draw(); dispatchEvent(new Event('deskupd')); }); new MutationObserver(draw).observe(document.getElementById('dlg'), { childList: true }); new MutationObserver(draw).observe(document.documentElement, { attributes: true, attributeFilter: ['lang'] });
 }
