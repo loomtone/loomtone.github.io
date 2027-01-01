@@ -6,7 +6,7 @@ const I = { chd: '<path fill-rule="evenodd" d="M6 .5a5.5 5.5 0 1 1 0 11a5.5 5.5 
 I.more = '<circle cx="2" cy="6" r="1.4"/><circle cx="6" cy="6" r="1.4"/><circle cx="10" cy="6" r="1.4"/>'; I.nt = '<path d="M1 1.5h5v2.4H1zM5 5h6v2.4H5zM2 8.5h5v2.4H2z"/>'; I.kn = '<path d="M2.6 10A4.8 4.8 0 1 1 9.4 10M6 6 8.6 3.2" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>'; I.lib = '<path d="M1 1.5h2.2v9H1zM4.3 1.5h2.2v9H4.3zM7.4 2l2.1-.6 2 8.7-2.1.5z"/>';
 I.env = '<path d="M1 10.5 4.5 4 7.5 7.5 11 1.5" fill="none" stroke="currentColor" stroke-width="1.7"/>';
 const ic = n => `<svg viewBox="0 0 12 12" aria-hidden="true">${I[n]}</svg>`;
-const ls = { get(k) { try { return localStorage.getItem('webdaw.' + k); } catch { return null; } }, set(k, v) { try { localStorage.setItem('webdaw.' + k, v); } catch { } } };
+const ls = { get(k) { try { return localStorage.getItem('webdaw.' + k); } catch { return null; } }, set(k, v) { try { localStorage.setItem('webdaw.' + k, v); return true; } catch { return false; } } };
 
 let P, eng, ctx, DL = null;
 const U = { view: 'session', tr: null, slot: 0, ac: new Set(), ref: null, det: 'clip', min: false, cat: 'inst', q: '', br: innerWidth > 820, kb: false, oct: 3, vel: 100, pad: 0, ax: 0, az: 9, ins: 0, asnap: 1, ao: {}, rx: 0, ry: 0, rz: 40, grid: .25, draw: false, rp: 0, fold: false, ns: new Set(), mix: true };
@@ -17,7 +17,11 @@ const T = id => eng.all().find(t => t.id === id), trk = id => P.tracks.find(t =>
 /* ───── 復原與儲存 ───── */
 let undo = [], redo = [], saveT, edAt = 0;
 const snap = () => { if (eng?.rec) return;   /* 錄音開始時已經記過一次，整段錄音算一步復原 */ P.demo = false; edAt = Date.now(); undo.push(JSON.stringify(P)); if (undo.length > 80) undo.shift(); redo = []; };
-const flush = () => { clearTimeout(saveT); saveT = 0; ls.set('project', JSON.stringify(P)); if (edAt) { ls.set('lastat', edAt); edAt = 0; } };
+/* 自動保存寫兩份：localStorage（馬上寫好）和資料庫（作品太大時 localStorage 會放不下）。
+   內容沒變就不寫，免得閒置的分頁在關閉時蓋掉別的分頁剛錄好的內容 */
+let lastS, mirT = 0, mirV = null, lsOk = true, autoBad = false;
+const flush = now => { clearTimeout(saveT); saveT = 0; const s = JSON.stringify(P); if (s !== lastS) { const at = Date.now(); lsOk = ls.set('project', s) && ls.set('pat', at); lastS = s; mirV = { at, p: s, key: ls.get('pkey') || '', clean: ls.get('clean') || '' }; } if (edAt) { ls.set('lastat', edAt); edAt = 0; } if (!mirV) return Promise.resolve(!autoBad); if (now === true || !lsOk) return mirror(); mirT ||= setTimeout(mirror, 3000); return Promise.resolve(true); };
+const mirror = async () => { clearTimeout(mirT); mirT = 0; const v = mirV; if (!v) return !autoBad; mirV = null; const ok = await Keep.setAuto(v), bad = !ok && !lsOk; if (bad) mirV ||= v; if (bad !== autoBad) { autoBad = bad; svBar(); } return !bad; };
 const save = () => { mcSave(); clearTimeout(saveT); saveT = setTimeout(flush, 400); };
 const setP = p => { P = p; normSrc(P, true); projLibs(); eng.P = p; U.ns.clear(); if (!T(U.tr)) U.tr = p.tracks[0]?.id || p.master.id; if (!clipOf()) U.ref = null; eng.sync(); micSync(); save(); renderAll(); };
 const travel = (a, b) => { if (!a.length) return toast('沒有可處理的步驟'); if (eng.rec || P.tracks.some(t => RT(t.id).rec)) return toast('錄音中無法復原'); b.push(JSON.stringify(P)); setP(JSON.parse(a.pop())); };
@@ -25,8 +29,11 @@ const edit = (f, r = renderAll) => { snap(); const x = f(); tidyGrp(P); normSrc(
 let toastT; const toast = (m, ms = 2600) => { const e = $('#toast'); e.textContent = m; e.classList.add('on'); clearTimeout(toastT); toastT = setTimeout(() => e.classList.remove('on'), ms); };
 
 /* IndexedDB：匯入的音檔與已存專案 */
-const idb = new Promise(res => { try { const r = indexedDB.open('webdaw', 1); r.onupgradeneeded = () => { r.result.createObjectStore('samples'); r.result.createObjectStore('projects'); }; r.onsuccess = () => res(r.result); r.onerror = () => res(null); } catch { res(null); } });
-const db = async (store, mode, f) => { const d = await idb; if (!d) return null; return new Promise(res => { try { const q = f(d.transaction(store, mode).objectStore(store)); q.onsuccess = () => res(q.result); q.onerror = () => res(null); } catch { res(null); } }); };
+const db = Keep.db;
+/* 存音檔。存不進去的先留在記憶體，用橫幅提醒匯出或再試一次 */
+const FAIL = new Map(), putS = async (id, r) => { if (await db('samples', 'readwrite', s => s.put({ name: r.name, bytes: r.bytes }, id), true) != null) { if (FAIL.delete(id)) svBar(); return true; } FAIL.set(id, r); svBar(); return false; };
+/* 資料庫裡真的找不到（或打不開）的音檔，片段上會標出來 */
+const LOST = new Set(), lostN = () => [...usedSamples(P)].filter(id => LOST.has(id)).length;
 /* 舊專案沒有記錄是否改過名：不在內建名稱表裡的，視為使用者取的 */
 const markNamed = t => { t.named ??= !EN.has(t.name); };
 const usedSamples = p => new Set(p.tracks.flatMap(t => [...(t.takes || []).map(k => k.clip.sample), t.inst?.sample, ...(t.inst?.pads || []).map(p => p.s === 'smp' && p.smp), ...t.clips.map(c => c?.sample), ...t.arr.map(a => a.clip.sample)]).filter(Boolean));
@@ -45,12 +52,12 @@ const projLibs = async () => { const w = setTimeout(() => toast('正在載入音
 async function loadSamples() {
   const libs = projLibs();
   for (const id of usedSamples(P)) if (!SAMPLES.get(id)?.buf) {
-    if (isBuilt(id)) await needLib([HIT[id]?.f], id); else { const r = await db('samples', 'readonly', s => s.get(id)); if (r) try { SAMPLES.set(id, { ...r, buf: await ctx.decodeAudioData(r.bytes.slice(0)) }); } catch { } }
+    if (isBuilt(id)) await needLib([HIT[id]?.f], id); else { const r = await db('samples', 'readonly', s => s.get(id)); try { SAMPLES.set(id, { ...r, buf: await ctx.decodeAudioData(r.bytes.slice(0)) }); LOST.delete(id); } catch { LOST.add(id); } }
   } drawAll(); await libs; drawAll();
 }
 async function importAudio(file) {
   const bytes = await file.arrayBuffer(); let buf; try { buf = await ctx.decodeAudioData(bytes.slice(0)); } catch { toast(`無法解碼「${file.name}」，請改用 WAV、MP3 或 OGG`); return null; }
-  const id = uid(), name = file.name.replace(/\.[^.]+$/, ''), r = { name, bytes }; SAMPLES.set(id, { ...r, buf }); if (await db('samples', 'readwrite', s => s.put(r, id)) == null) toast('瀏覽器無法保存音檔，請匯出專案檔備份');
+  const id = uid(), name = file.name.replace(/\.[^.]+$/, ''), r = { name, bytes }; SAMPLES.set(id, { ...r, buf }); await putS(id, r);
   let b = buf.duration * P.bpm / 60, w = 'raw'; if (buf.duration < 40) { const c = [1, 2, 4, 8, 16, 32, 64].sort((x, y) => Math.abs(Math.log2(x / b)) - Math.abs(Math.log2(y / b)))[0]; if (Math.abs(Math.log2(c / b)) < .33) { b = c; w = 'beats'; } }
   const c = audioClip(id, name, b); c.len = Math.max(1, Math.ceil(b - .01)); c.warp = w; return c;
 }
@@ -78,6 +85,15 @@ document.addEventListener('pointerdown', e => { if (aud && !e.target.closest?.('
 document.addEventListener('dblclick', e => { const el = e.target.closest?.('[role=slider][data-k]'); if (el) { const q = kq(el); snap(); kset(el, q, q.def); q.rr?.(); } });
 
 /* ───── 控制列 ───── */
+/* iPhone、iPad：Safari 分頁和加到主畫面的版本各有各的儲存空間 */
+const IOSW = /iPhone|iPad|iPod/.test(navigator.userAgent) || /Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1, iosH = () => IOSW ? `<p>${WAPP ? '在 Safari 分頁做的作品不會出現在這裡。請在 Safari 匯出專案檔，再到這裡開啟。' : 'Safari 分頁和加到主畫面的織音，作品是分開存放的。很久沒有開啟這個網站時，Safari 可能會清掉作品，重要的作品請匯出專案檔。'}</p>` : '';
+/* 存不進去時的橫幅：說清楚什麼沒存到，可以匯出或再試一次。問題解決後自動消失 */
+function svBar() {
+  let e = $('#svB'); const n = FAIL.size; if (!n && !autoBad) return e?.remove(); if (!e) { e = document.createElement('div'); e.id = 'svB'; e.setAttribute('role', 'alert'); document.body.append(e); }
+  const h = `<p>${n ? `有 ${n} 段錄音或音檔沒有存進這台裝置` : '這次的編輯沒有存進這台裝置'}，關閉後會不見。請先匯出專案檔，或清出空間後再試一次。</p><div><button data-a="svoff">關閉</button><button data-a="svtry">再試一次</button><button class="on" data-a="svexp">匯出專案檔</button></div>`; if (e.dataset.k !== h) { e.dataset.k = h; e.innerHTML = h; }
+  e.style.top = (U.home ? 10 : Math.max(10, $('#bar').getBoundingClientRect().bottom + 8)) + 'px';
+}
+addEventListener('beforeunload', e => { if ((FAIL.size || autoBad) && !/Electron|LoomtoneApp/.test(navigator.userAgent)) e.preventDefault(); });
 const keyLbl = () => P.scale.type === 'chromatic' ? '調性' : `<span>${NOTE[P.scale.root]} <span>${SCALES[P.scale.type][0]}</span></span>`;
 /* 專案面板：開在「專案」按鈕下方 */
 let projEl = null; const closeProj = () => { if (!projEl) return; projEl.remove(); projEl = null; $('#bProj')?.setAttribute('aria-expanded', 'false'); };
@@ -86,7 +102,7 @@ function rProj() {
   projEl.innerHTML = `<label for="ppn">專案名稱</label><div class="ppr"><input id="ppn" class="pn" type="text" maxlength="80" value="${esc(tx(P.name))}" autocomplete="off" spellcheck="false"><button class="on" data-a="psave">儲存</button></div>
   <div class="ppa"><button data-a="newp">新增空白專案</button><button data-a="openf">開啟專案檔…</button><button data-a="demo" aria-haspopup="dialog">開啟示範曲…</button></div>
   <h3>已存的專案</h3>${projs.length ? `<ul class="ppl">${projs.map(n => `<li><button data-a="popen" data-n="${esc(n)}" ${n === ls.get('pkey') ? 'aria-current="true"' : ''}>${esc(n)}</button><button data-a="pren" data-n="${esc(n)}" aria-label="重新命名 ${esc(n)}">改名</button><button data-a="delp" data-n="${esc(n)}" aria-label="刪除 ${esc(n)}">刪除</button></li>`).join('')}</ul>` : '<p>還沒有存過專案。按「儲存」就會出現在這裡。</p>'}
-  <p>編輯內容會自動保存在這個瀏覽器。換裝置前請用「匯出」存成專案檔。</p>`;
+  ${verH('h3')}<p>編輯內容與錄音會自動保存在這個瀏覽器。換裝置前請用「匯出」存成專案檔。</p>${iosH()}`;
   const r = $('#bProj').getBoundingClientRect(), w = projEl.offsetWidth; projEl.style.left = clamp(r.left, 8, Math.max(8, innerWidth - w - 8)) + 'px'; projEl.style.top = (r.height ? r.bottom + 6 : 58) + 'px'; const l = projEl.querySelector('.ppl'); if (l) l.scrollTop = st; if (keep) $('#ppn').focus();
 }
 document.addEventListener('pointerdown', e => { if (projEl && !e.target.closest?.('#projP,#bProj,#dlg,#toast')) closeProj(); }, true);
@@ -95,7 +111,7 @@ addEventListener('resize', closeProj);
 
 /* 整首調性 */
 async function keyDlg() {
-  const mt = P.tracks.filter(t => t.type === 'midi' && !isDrum(t) && [...clipsOf(t)].some(c => c.notes?.length)), at = P.tracks.filter(t => t.type === 'audio' && [...clipsOf(t)].some(c => c.sample)); if (!mt.length && !at.length) return toast('專案裡還沒有可以移調的片段');
+  const mt = P.tracks.filter(t => t.type === 'midi' && !isDrum(t) && [...clipsOf(t)].some(c => c.notes?.length)), at = P.tracks.filter(t => t.type === 'audio' && [...clipsOf(t)].some(c => c.sample)); if (!mt.length && !at.length && !ctL().length) return toast('專案裡還沒有可以移調的片段');
   const det = detectKey(mt), from = KEY7.includes(P.scale.type) ? { ...P.scale } : det || { root: 0, type: 'major' }, roots = v => opt(NOTE.map((n, i) => [i, n]), v), types = v => opt(KEY7.map(k => [k, SCALES[k][0]]), v);
   /* 自己匯入或錄的音訊預設一起移，內建的節奏與音效預設不動 */
   const own = t => [...clipsOf(t)].some(c => c.sample && !isBuilt(c.sample)), row = (t, on) => `<label class="o"><input type="checkbox" name="t" value="${t.id}" ${on ? 'checked' : ''}><span>${esc(t.name)}</span>${t.type === 'audio' ? '<small>音訊</small>' : ''}</label>`;
@@ -103,9 +119,9 @@ async function keyDlg() {
   ${det && !(P.scale.type !== 'chromatic' && sameNotes(det, from)) ? `<p>依音符推測是 ${keyName(det)}。如果不對，可以自己改。</p>` : ''}<div class="kr2"><span>改成</span><select name="tr" aria-label="新的主音">${roots(from.root)}</select><select name="tt" aria-label="新的音階">${types(from.type)}</select></div>
   <div class="kr2"><span>方向</span><select name="dir" class="w2">${opt([['near', '自動（移動最少）'], ['up', '往上移'], ['down', '往下移']], 'near')}</select></div>
   <fieldset><legend>要一起調整的音軌</legend>${mt.map(t => row(t, true)).join('')}${at.map(t => row(t, own(t))).join('')}</fieldset>
-  <p>鼓組不會變動。Session 和編曲裡的片段都會調整。</p>${at.length ? '<p>音訊只能整段移調，不能轉換大小調；移動越多，音質變化越明顯。</p>' : ''}</div><div class="row"><output id="xL"></output><button type="button" data-a="dclose">取消</button><button class="on" value="ok">套用</button></div>`);
+  <p>鼓組不會變動。Session 和編曲裡的片段都會調整。</p>${ctL().length ? '<p>和弦軌會一起移調。</p>' : ''}${at.length ? '<p>音訊只能整段移調，不能轉換大小調；移動越多，音質變化越明顯。</p>' : ''}</div><div class="row"><output id="xL"></output><button type="button" data-a="dclose">取消</button><button class="on" value="ok">套用</button></div>`);
   const fm = $('#dlg form'), get = () => { const d = new FormData(fm), k = (a, b) => ({ root: +d.get(a), type: d.get(b) }); return { a: k('fr', 'ft'), b: k('tr', 'tt'), dir: d.get('dir'), ids: new Set(d.getAll('t')) }; };
-  const show = () => { const { a, b, dir, ids } = get(), s = keySteps(a, b, dir), same = !s && a.type === b.type; $('#xL').textContent = same ? '選擇新的調性' : [s ? s > 0 ? `升高 ${s} 個半音` : `降低 ${-s} 個半音` : '', a.type !== b.type ? '轉換音階' : ''].map(x => tx(x)).filter(Boolean).join(' + '); fm.querySelector('.row .on').disabled = same || !ids.size; };
+  const show = () => { const { a, b, dir, ids } = get(), s = keySteps(a, b, dir), same = !s && a.type === b.type; $('#xL').textContent = same ? '選擇新的調性' : [s ? s > 0 ? `升高 ${s} 個半音` : `降低 ${-s} 個半音` : '', a.type !== b.type ? '轉換音階' : ''].map(x => tx(x)).filter(Boolean).join(' + '); fm.querySelector('.row .on').disabled = same || !ids.size && !ctL().length; };
   fm.addEventListener('input', show); show(); if (!await pr) return; const { a, b, dir, ids } = get();
   edit(() => shiftKey(P, a, b, dir, ids, smpBeats)); fitRoll(); rDetail(); drawAll(); toast(`整首已改成 ${keyName(b)}`);
 }
@@ -341,7 +357,7 @@ const libNotes = i => { const z = i.type === 'multi' && LIB[i.lib].z, m = z ? Ma
 const LOOPV = { 鼓組節奏: '經典電子鼓', 過門: '經典電子鼓', 貝斯線: '實錄爵士貝斯' }, loopInst = it => PRESETS.find(p => p.n === (LOOPV[it.cat] || '實錄平台鋼琴')).make();
 /* 試聽會一直重複，直到再點一次、點別的地方、載入，或按 Esc */
 const pvSame = (a, b) => a && b && a.kind === b.kind && a.n === b.n && a.id === b.id;
-function pvStop() { pv.no = (pv.no || 0) + 1; clearInterval(pv.tm); pv.it = null; pv.s?.kill(); pv.s = null; $$('.it.pv').forEach(x => x.classList.remove('pv')); }
+function pvStop() { pv.no = (pv.no || 0) + 1; clearInterval(pv.tm); pv.it = null; pv.s?.kill(); pv.s = null; pv.xs?.forEach(s => s.kill()); pv.xs = null; $$('.it.pv').forEach(x => x.classList.remove('pv')); $$('.gnv.on').forEach(x => { x.classList.remove('on'); x.setAttribute('aria-pressed', 'false'); }); }
 /* fire(t) 排一輪，每 per 秒一次。背景分頁的計時器一秒才跑一次，所以提早 1.2 秒排 */
 function pvLoop(s, per, fire) { let nx = ctx.currentTime + .06; const go = () => { if (pv.s !== s) return; if (nx < ctx.currentTime) nx = ctx.currentTime + .05; while (nx < ctx.currentTime + 1.2) { fire(nx); nx += per; } }; go(); pv.tm = setInterval(go, 100); }
 async function preview(it, el) {
@@ -358,7 +374,7 @@ async function preview(it, el) {
   pvLoop(s, bars(Math.max(...N.map(n => n[2])) + .25, 2), t => { for (const [p, on, off] of N) s.note(f, p, 100, t + on, t + off); });
 }
 /* 點其他地方就停。觸控用 click 判斷，手指捲動清單時不會停；拉清單的捲軸也不算 */
-let pvTouch = false; const pvOut = e => { if (!pv.it) return; const el = e.target, it = el.closest?.('.it'); if (it && pvSame(items[it.dataset.n], pv.it) || e.type === 'pointerdown' && el.closest?.('#browser') && e.offsetX > el.clientWidth && el.scrollHeight > el.clientHeight) return; pvStop(); };
+let pvTouch = false; const pvOut = e => { if (!pv.it || pv.it.gen && e.target.closest?.('.gnl')) return; const el = e.target, it = el.closest?.('.it'); if (it && pvSame(items[it.dataset.n], pv.it) || e.type === 'pointerdown' && el.closest?.('#browser') && e.offsetX > el.clientWidth && el.scrollHeight > el.clientHeight) return; pvStop(); };
 document.addEventListener('pointerdown', e => { pvTouch = e.pointerType === 'touch'; if (!pvTouch) pvOut(e); }, true); document.addEventListener('click', e => { if (pvTouch) pvOut(e); }, true);
 /* 彈一個音：試聽中的音色用試聽軌，其餘用音軌本身，兩者都經過效果器 */
 /* 編輯音符時的試聽：響到音符的長度為止（最長 2 秒），提早放開就提早停。走現場彈奏的路徑，但不會被錄進去 */
@@ -416,7 +432,7 @@ const mixer = (t, k) => `<div class="mix"><div class="snd">${(t.sends || []).map
     <div class="f"><div class="fw"><div class="ftk" aria-hidden="true">${FTK}</div>${knob('mix', volQ(t), 'fader')}</div>${meterS(t)}</div>${k === 'm' ? '' : `<div class="msr"><button class="act ${t.mute ? '' : 'on'}" data-a="mute" data-t="${t.id}" aria-pressed="${!t.mute}" data-i="音軌開關|關閉時這一軌靜音。">${k === 't' ? P.tracks.indexOf(t) + 1 : '開'}</button>${muteB(t)}${k === 't' || k === 'g' ? `<button class="solo ${t.solo ? 'on' : ''}" data-a="solo" data-t="${t.id}" aria-label="獨奏" data-i="獨奏|只聽這一軌。">S</button>` : ''}${k === 't' ? `<button class="armb ${t.arm ? 'on' : ''}" data-a="arm" data-t="${t.id}" aria-label="預備錄音" data-i="預備錄音|開啟後，MIDI 軌由鍵盤彈奏，音訊軌會開啟麥克風；空格子會變成錄音鈕。">${ic('rec')}</button>${monB(t)}` : ''}</div>`}</div>`;
 function rSession() {
   const el = $('#session'); if (U.view !== 'session') return; KN.mix = []; el.classList.toggle('nomix', !U.mix); const sx = el.scrollLeft, sy = el.scrollTop;
-  const col = t => `<div class="col ${t.type === 'audio' ? 'aud ' : ''}${U.tr === t.id ? 'sel' : ''}" data-t="${t.id}" style="--c:${t.color}"><button class="chead" data-a="seltr" data-t="${t.id}" data-i="音軌|點選後在下方看裝置，左右拖曳可移動位置。拖入音色或效果可直接載入，右鍵或長按有更多選項。">${esc(t.name)}</button>${P.scenes.map((s, i) => { const c = t.clips[i]; return `<div class="slot ${c ? 'has' : t.arm ? 'arm' : ''} ${U.ref?.k === 's' && U.ref.tr === t.id && U.ref.slot === i || (!U.ref && U.tr === t.id && U.slot === i) || c && U.ss.has(t.id + '/' + i) ? 'sel' : ''}" data-a="slot" data-t="${t.id}" data-s="${i}" ${c?.color ? `style="--c:${c.color}"` : ''} data-i="${c ? '片段|按三角形啟動，播放中再按一次會在這一輪循環結束後停止。點名稱編輯，拖曳可搬到別的格子。按住片段再按 Tab，可以帶到編曲視圖放置。按住 Shift 點選可以複選，再一起拖曳。' : '空格子|雙擊新增 MIDI 片段，或從瀏覽器拖入素材。'}"><button data-a="launch" aria-label="${c ? '啟動 ' + esc(c.name) : t.arm ? '錄製新片段' : '停止這一軌'}">${ic(c ? 'play' : t.arm ? 'rec' : 'stop')}</button>${c ? `<span>${esc(c.name)}</span>${clipAu(c) ? `<em class="aum" role="img" aria-label="有自動化" title="有自動化">${ic('env')}</em>` : ''}<i></i>` : ''}</div>`; }).join('')}<button class="stop" data-a="stoptr" data-t="${t.id}" aria-label="停止 ${esc(t.name)} 的片段" data-i="停止片段|在下一個量化點停止這一軌的片段。">${ic('stop')}</button><div class="fill"></div>${mixer(t, 't')}</div>`;
+  const col = t => `<div class="col ${t.type === 'audio' ? 'aud ' : ''}${U.tr === t.id ? 'sel' : ''}" data-t="${t.id}" style="--c:${t.color}"><button class="chead" data-a="seltr" data-t="${t.id}" data-i="音軌|點選後在下方看裝置，左右拖曳可移動位置。拖入音色或效果可直接載入，右鍵或長按有更多選項。">${esc(t.name)}</button>${P.scenes.map((s, i) => { const c = t.clips[i]; return `<div class="slot ${c ? 'has' : t.arm ? 'arm' : ''} ${c && LOST.has(c.sample) ? 'lost' : ''} ${U.ref?.k === 's' && U.ref.tr === t.id && U.ref.slot === i || (!U.ref && U.tr === t.id && U.slot === i) || c && U.ss.has(t.id + '/' + i) ? 'sel' : ''}" data-a="slot" data-t="${t.id}" data-s="${i}" ${c?.color ? `style="--c:${c.color}"` : ''} data-i="${c ? '片段|按三角形啟動，播放中再按一次會在這一輪循環結束後停止。點名稱編輯，拖曳可搬到別的格子。按住片段再按 Tab，可以帶到編曲視圖放置。按住 Shift 點選可以複選，再一起拖曳。' : '空格子|雙擊新增 MIDI 片段，或從瀏覽器拖入素材。'}"><button data-a="launch" aria-label="${c ? '啟動 ' + esc(c.name) : t.arm ? '錄製新片段' : '停止這一軌'}">${ic(c ? 'play' : t.arm ? 'rec' : 'stop')}</button>${c ? `${LOST.has(c.sample) ? `<em class="lo" role="img" aria-label="找不到聲音" title="找不到聲音">!</em>` : ''}<span>${esc(c.name)}</span>${clipAu(c) ? `<em class="aum" role="img" aria-label="有自動化" title="有自動化">${ic('env')}</em>` : ''}<i></i>` : ''}</div>`; }).join('')}<button class="stop" data-a="stoptr" data-t="${t.id}" aria-label="停止 ${esc(t.name)} 的片段" data-i="停止片段|在下一個量化點停止這一軌的片段。">${ic('stop')}</button><div class="fill"></div>${mixer(t, 't')}</div>`;
   /* 群組的欄位：每一列的三角形會一起啟動成員在那一列的片段 */
   const grp = g => { const M = P.tracks.filter(t => t.grp === g.id); return `<div class="col gcol ${U.tr === g.id ? 'sel' : ''}" data-t="${g.id}" style="--c:${g.color}"><button class="chead" data-a="seltr" data-t="${g.id}" data-i="群組|裡面 ${M.length} 軌的聲音先在這裡匯合，可以一起調音量、加效果、靜音或獨奏。右鍵有更多選項。">${esc(g.name)}</button>${P.scenes.map((s, i) => { const n = M.filter(t => t.clips[i]).length; return `<div class="slot ${n ? 'gsl' : 'none'}">${n ? `<button data-a="launchgrp" data-t="${g.id}" data-s="${i}" aria-label="啟動群組第 ${i + 1} 列">${ic('play')}</button><span>${n} 個片段</span>` : ''}</div>`; }).join('')}<button class="stop" data-a="stopgrp" data-t="${g.id}" aria-label="停止 ${esc(g.name)} 的片段">${ic('stop')}</button><button class="gfold" data-a="tfold" data-t="${g.id}" aria-expanded="${!g.fold}">${g.fold ? '展開' : '收起'} ${M.length} 軌</button><div class="fill"></div>${mixer(g, 'g')}</div>`; };
   const bus = (t, k) => `<div class="col ${U.tr === t.id ? 'sel' : ''}" ${k === 'm' ? 'id="masterc"' : ''} data-t="${t.id}" style="--c:${t.color}"><button class="chead" data-a="seltr" data-t="${t.id}" data-i="${k === 'm' ? '主軌|所有聲音在這裡匯合。也可以加效果。' : '回送軌|共用效果。各音軌用 A、B 旋鈕決定送多少進來。'}">${esc(t.name)}</button>${P.scenes.map((s, i) => k === 'm' ? `<div class="slot scene" data-a="scene" data-s="${i}" data-i="場景|啟動整列片段。這一列空著的音軌會停止。右鍵或長按可改名、插入或放進編曲。"><button data-a="launchsc" aria-label="啟動場景 ${esc(s.name || i + 1)}">${ic('play')}</button><span>${esc(s.name || i + 1)}</span></div>` : '<div class="slot none"></div>').join('')}${k === 'm' ? `<button class="stop" data-a="stopall" data-i="全部停止|停止所有片段。">停止全部</button><button class="stop" data-a="addsc">+ 場景</button><button class="stop mxb" data-a="mixt">${U.mix ? '收起混音器' : '混音器'}</button>` : ''}<div class="fill"></div>${mixer(t, k)}</div>`;
@@ -488,7 +504,7 @@ const pref = (k, v) => { ls.set(k, v); if (v) document.documentElement.dataset[k
 const cv = (c, h) => { const r = devicePixelRatio || 1, W = c.clientWidth, H = h || c.clientHeight; if (h) c.style.height = h + 'px'; if (c.width !== Math.round(W * r) || c.height !== Math.round(H * r)) { c.width = Math.round(W * r); c.height = Math.round(H * r); } const g = c.getContext('2d'); g.setTransform(r, 0, 0, r, 0, 0); g.clearRect(0, 0, W, H); return { g, W, H }; };
 const peaks = new WeakMap(), pk = b => { let p = peaks.get(b); if (!p) { const d = b.getChannelData(0), n = 2000, s = d.length / n; p = new Float32Array(n); for (let i = 0; i < n; i++) { let m = 0; for (let j = i * s | 0, e = (i + 1) * s | 0, st = Math.max(1, s / 60 | 0); j < e; j += st) { const a = Math.abs(d[j]); if (a > m) m = a; } p[i] = m; } peaks.set(b, p); } return p; };
 const smpBeats = (c, bpm = P.bpm) => { const b = SAMPLES.get(c.sample)?.buf; return b ? c.warp === 'raw' ? b.duration * bpm / 60 / Math.pow(2, c.tr / 12) : c.warp === 'pitch' ? c.sb / Math.pow(2, c.tr / 12) : c.sb : 0; };
-function wave(g, c, x0, y, h, b0, b1, z, st) { const vt = c.warp === 'raw' && st != null && varT(P), b = SAMPLES.get(c.sample)?.buf, sb = vt ? b?.duration / Math.pow(2, c.tr / 12) : smpBeats(c), s0 = vt && secAt(P, st), qt = P.tracks.find(t => t.type === 'audio' && (t.clips.includes(c) || t.arr.some(a => a.clip === c) || t.takes?.some(k => k.clip === c))), q = srcOf(qt, c); if (!b) { g.fillText('音檔載入中或遺失', x0 + 5, y + h / 2 + 4); return; } const p = pk(b); for (let x = 0; x < (b1 - b0) * z; x++) { const f0 = (vt ? secAt(P, st + b0 + x / z) - s0 : b0 + x / z) / sb * Math.pow(2, (q.tune || 0) / (c.warp === 'beats' ? Infinity : 12)), f = q.rev === 'on' ? (q.en ?? 1) - f0 : (q.st || 0) + f0; if (f >= (q.en ?? 1) || f < (q.st || 0)) break; const v = Math.max(.02, p[f * p.length | 0]) * h * .48; g.fillRect(x0 + x, y + h / 2 - v, 1, v * 2); } }
+function wave(g, c, x0, y, h, b0, b1, z, st) { const vt = c.warp === 'raw' && st != null && varT(P), b = SAMPLES.get(c.sample)?.buf, sb = vt ? b?.duration / Math.pow(2, c.tr / 12) : smpBeats(c), s0 = vt && secAt(P, st), qt = P.tracks.find(t => t.type === 'audio' && (t.clips.includes(c) || t.arr.some(a => a.clip === c) || t.takes?.some(k => k.clip === c))), q = srcOf(qt, c); if (!b) { g.fillText(LOST.has(c.sample) ? '找不到聲音' : '音檔載入中', x0 + 5, y + h / 2 + 4); return; } const p = pk(b); for (let x = 0; x < (b1 - b0) * z; x++) { const f0 = (vt ? secAt(P, st + b0 + x / z) - s0 : b0 + x / z) / sb * Math.pow(2, (q.tune || 0) / (c.warp === 'beats' ? Infinity : 12)), f = q.rev === 'on' ? (q.en ?? 1) - f0 : (q.st || 0) + f0; if (f >= (q.en ?? 1) || f < (q.st || 0)) break; const v = Math.max(.02, p[f * p.length | 0]) * h * .48; g.fillRect(x0 + x, y + h / 2 - v, 1, v * 2); } }
 function drawArr() {
   if (U.view !== 'arr') return; const rs = rows(), Hh = (rs.at(-1)?.y + rs.at(-1)?.h || 0) + 60, { g, W, H } = cv($('#lanes'), Math.max(Hh, $('#arrBody').clientHeight)), z = U.az, X = b => (b - U.ax) * z, S = barAt(P, U.ax).s, vs = varS(P);
   const step = z * S < 14 ? S * 4 : Math.min(S, Math.max(gridA(), z < 9 ? S : 0) * (gridA() * z < 5 ? 4 : 1)); g.font = '12px "IBM Plex Sans Condensed","Noto Sans TC",sans-serif';
@@ -521,7 +537,7 @@ function drawArr() {
     g.lineWidth = 2; g.beginPath(); g.moveTo(lx + 1, 14); g.lineTo(lx + 1, 2); g.lineTo(lx + lw - 1, 2); g.lineTo(lx + lw - 1, 14); g.stroke(); if (lw > g.measureText(lt).width + 14) g.fillText(lt, clamp(4, lx + 6, lx + lw - g.measureText(lt).width - 6), 14); const k = z * S < 6 ? 16 : z * S < 14 ? 8 : z * S < 36 ? 4 : 1; for (const q of barsIn(U.ax, U.ax + W / z)) { const m = q.n, x = X(q.t); g.fillStyle = css('dim'); if (m % k === 0) { g.fillRect(Math.round(x), 20, 1, H); g.fillText(m + 1, x + 4, 33); } } }
   if (U.mq) { const m = U.mq, x = X(m.a), y = m.y0, w = (m.b - m.a) * z, h = m.y1 - y; g.fillStyle = g.strokeStyle = css('acc'); g.globalAlpha = .18; g.fillRect(x, y, w, h); g.globalAlpha = 1; g.lineWidth = 1.5; g.strokeRect(x, y, w, h); }
   if (U.tip) { const { x, y, s } = U.tip, tw = Math.max(...s.map(s => g.measureText(s).width)) + 12, th = s.length * 16 + 6, tx = clamp(x + 14, 2, W - tw - 2), ty = clamp(y + 14, 2, H - th - 2); g.globalAlpha = 1; g.fillStyle = css('ink'); g.fillRect(tx, ty, tw, th); g.fillStyle = css('panel'); s.forEach((s, i) => g.fillText(s, tx + 6, ty + 15 + i * 16)); }
-  drawScr(); drawMk(); drawSec(); const e = $('#ains'), x = X(U.ins); e.style.transform = `translateX(${x}px)`; e.hidden = x < 0 || x > W;
+  drawScr(); drawMk(); drawCt(); drawSec(); const e = $('#ains'), x = X(U.ins); e.style.transform = `translateX(${x}px)`; e.hidden = x < 0 || x > W;
 }
 const zoomArr = (f, x) => { const b = U.ax + x / U.az; U.az = clamp(U.az * f, .8, AZ1); U.ax = Math.max(0, b - x / U.az); drawArr(); };
 /* 編曲捲軸：整條是全曲加上後面 8 小節的空間，方塊是目前看得到的範圍 */
@@ -593,7 +609,7 @@ let lastTap = { t: 0 }; const dbl = e => { if (e.pointerType === 'touch') return
    掛在 window 的擷取階段，比長按、縮放與捲動的處理更早看到事件 */
 let tapD2 = false, tapTwo = false; const onTap2 = f => { const g = () => { for (const v of ['pointerup', 'pointercancel']) document.removeEventListener(v, g); if (tapD2) f(); }; for (const v of ['pointerup', 'pointercancel']) document.addEventListener(v, g); };
 /* 用名稱而不是元素來認：第一下放開後，裝置頁可能已經重畫 */
-const tapKey = el => { const m = el.closest?.('.mk,.hrz'); return m ? m.className.split(' ')[0] + (m.dataset.mk || m.dataset.t) : ['lanes', 'roll', 'mks', 'ascr'].includes(el.id) ? el.id : el.matches?.('canvas.eq,canvas.fxv,canvas.srcc') ? [U.tr, U.pad, el.classList[0], el.dataset.n].join() : ''; };
+const tapKey = el => { const m = el.closest?.('.mk,.hrz'); return m ? m.className.split(' ')[0] + (m.dataset.mk || m.dataset.t) : ['lanes', 'roll', 'mks', 'ascr'].includes(el.id) ? el.id : el.closest?.('#chs') ? 'chs' : el.matches?.('canvas.eq,canvas.fxv,canvas.srcc') ? [U.tr, U.pad, el.classList[0], el.dataset.n].join() : ''; };
 {
   let cur = null, last = null, sc = -1e4; $('#arrBody').addEventListener('scroll', e => { sc = e.timeStamp; }, { passive: true });
   addEventListener('pointerdown', e => {
@@ -661,8 +677,9 @@ function zoneShow() { const b = $('#bpm'), s = $('#sig'), v = zone('bpm').bpm, q
 const autoWith = (M, copy) => { if (P.alock === false) moveAuto(P, M, copy, edHold, autoDef); };
 
 function rArrT() {
+  $('#arrTop').classList.toggle('ct', !!P.ct?.on); $('#chs').hidden = !P.ct?.on;
   $('#arrTools').innerHTML = `<div><button data-a="addmenu" aria-label="新增音軌">+ 軌</button><button data-a="follow" class="${U.follow ? 'on' : ''}" aria-pressed="${U.follow}" data-i="跟隨播放|亮起時，播放線走出畫面，編曲會自動翻到下一頁。關閉後畫面停在原地，方便邊聽邊改別的段落。">跟隨</button></div>
-  <div class="mkc"><button data-a="mkadd" data-i="新增標記|在播放位置或插入點加一個段落標記，例如主歌、副歌。">+ 標記</button><button data-a="mkprev" aria-label="上一個標記" ${P.marks.length ? '' : 'disabled'}>◂</button><button data-a="mknext" aria-label="下一個標記" ${P.marks.length ? '' : 'disabled'}>▸</button></div>`;
+  <div class="mkc"><button data-a="mkadd" data-i="新增標記|在播放位置或插入點加一個段落標記，例如主歌、副歌。">+ 標記</button><button data-a="mkprev" aria-label="上一個標記" ${P.marks.length ? '' : 'disabled'}>◂</button><button data-a="mknext" aria-label="下一個標記" ${P.marks.length ? '' : 'disabled'}>▸</button><button data-a="ctgl" class="${P.ct?.on ? 'on' : ''}" aria-pressed="${!!P.ct?.on}" data-i="和弦軌|在編曲最上方顯示整首歌的和弦。可以自己輸入，也可以從和弦進行、辨識和弦或文字產生放進來。">和弦</button></div>${P.ct?.on ? '<div class="ctr"><button data-a="ctmenu" aria-haspopup="true" data-i="和弦軌選單|加入和弦進行、轉成 MIDI 音軌、在鋼琴捲軸顯示和弦音，或收起和弦軌。">和弦軌 ▾</button><button data-a="gen" data-i="文字產生和弦與旋律|寫下想要的感覺，產生可以再修改的音符。">文字產生…</button></div>' : ''}`;
   $('#arrFt').innerHTML = `<output data-i="全長|編曲最後一個片段結束的時間。">${tm(secAt(P, songEnd()))}</output><button data-a="fith" class="${P.tracks.every(t => t.fold) ? 'on' : ''}" aria-label="顯示全部音軌" data-i="顯示全部音軌|調整每一軌的高度，讓所有音軌都看得到；再按一次回到原本的高度。（H，電腦鍵盤彈奏關閉時）">H</button><button data-a="fitw" aria-label="顯示整首歌" data-i="顯示整首歌|縮放到看得見整首歌，再按一次回到剛才的位置。（W，電腦鍵盤彈奏關閉時）">W</button><button data-a="amix" class="${U.amix ? 'on' : ''}" aria-pressed="${U.amix}" data-i="混音器|在編曲下方顯示每一軌的推桿、聲像與傳送，不用切回 Session。">混音器</button>`;
 }
 /* 編曲下方的混音器，和 Session 用同一套推桿 */
@@ -709,6 +726,78 @@ $('#mks').addEventListener('pointerdown', e => {
 
 /* 觸控雙擊等到 click 才處理：太早開視窗，這次點擊會落在視窗的按鈕上 */
 $('#mks').addEventListener('click', e => { if (e.pointerType !== 'touch' || !tapD2 || suppress) return; const b = e.target.closest('.mk'); tapD2 = false; e.stopPropagation(); if (b) markDlg(P.marks.find(k => k.id === b.dataset.mk)); else addMark(snapA(U.ax + e.offsetX / U.az)); });
+
+/* ───── 和弦軌：編曲最上方的一條，資料與運算在 compose.js ───── */
+let ctK = '', ctBd = null; U.cts = new Set(); U.ctn = ls.get('ctn') === '1';
+const ctL = () => P.ct?.L || [], ctKeyOf = () => chKey || chKey0(), ctSel = () => ctL().filter(x => U.cts.has(x.id)), ctNew = () => (P.ct ||= { on: true, L: [] }), ctX = e => U.ax + (e.clientX - $('#chs').getBoundingClientRect().left) / U.az;
+/* 點選和弦時放掉片段的選取，Delete 與拷貝才不會弄錯對象 */
+const ctPick = (x, add) => { if (!add) U.cts.clear(); if (x) { add && U.cts.has(x.id) ? U.cts.delete(x.id) : U.cts.add(x.id); U.ac.clear(); U.ns.clear(); if (U.ref?.k === 'a') { U.ref = null; rDetail(); } } drawArr(); };
+function drawCt() {
+  if (!P.ct?.on) return; const el = $('#chs'), W = el.clientWidth, a = U.ax, b = a + W / U.az, V = ctL().filter(x => x.s < b && x.s + x.d > a), k = JSON.stringify(V.map(x => [x.id, crName(x)])) + '|' + !ctL().length;
+  if (k !== ctK) { ctK = k; const f = document.activeElement?.dataset?.cx; el.innerHTML = V.map(x => `<button class="cx" data-cx="${x.id}" translate="no">${esc(crName(x))}</button>`).join('') + (ctL().length ? '' : `<span class="cxh">${isPh() ? '點兩下新增和弦' : '雙擊新增和弦'}</span>`); if (f) el.querySelector(`[data-cx="${f}"]`)?.focus({ preventScroll: true }); }
+  V.forEach((x, i) => { const e = el.children[i], l = Math.max((x.s - a) * U.az, -4), r = Math.min((x.s + x.d - a) * U.az, W + 4); e.style.transform = `translateX(${l}px)`; e.style.width = Math.max(3, r - l - 1) + 'px'; const s = U.cts.has(x.id); e.classList.toggle('on', s); e.setAttribute('aria-pressed', s); e.classList.toggle('sm', r - l < 26); });
+}
+/* 雙擊的那一小節如果是空的就放滿整個小節，否則填滿那個空格 */
+const ctGap = b => { const q = barAt(P, Math.max(0, b)), L = ctL(), p = L.filter(x => x.s <= b).pop(), n = L.find(x => x.s > b), s = Math.max(q.t, p ? p.s + p.d : 0), e = Math.min(q.e, n ? n.s : Infinity); return { s, d: Math.max(CTMIN, e - s) }; };
+async function ctDlg(x, at) {
+  const K = ctKeyOf(), g = x || { ...ctGap(at), r: crRoot(K.root, K), q: K.type === 'minor' ? 'm' : 'maj', v: 0 }, v = { r: g.r, q: g.q, v: g.v || 0 }, Q = [0, 1, 2, 3, 4, 5, 6].map(i => chOn(K, i, [1, 3, 5])).filter(Boolean).map(c => ({ r: crRoot(c.pc, K), q: c.q, v: 0 }));
+  const pr = dlg(`<h3>${x ? '編輯和弦' : '新增和弦'}</h3><div class="xb kd ctd"><label class="kr3"><span>和弦名稱</span><input id="ctN" maxlength="24" autocomplete="off" autocapitalize="off" spellcheck="false" translate="no"></label><p class="bad" id="ctE" hidden>看不懂這個和弦名稱。例如 C、Am7、F♯m、G/B。</p>
+  <div class="mkq" role="group" aria-label="這個調常用的和弦" translate="no">${Q.map((c, i) => `<button type="button" data-ctq="${i}">${crName(c)}</button>`).join('')}</div>
+  <div class="cre"><label>根音<select data-ct="r" translate="no"></select></label><label>種類<select data-ct="q">${Object.entries(CHQ).map(([q, y]) => `<option value="${q}">${y.n}</option>`).join('')}</select></label><label>最低音<select data-ct="v" translate="no"></select></label></div>
+  <label class="kr3"><span>長度（拍）</span><input type="number" name="d" min="${CTMIN}" max="256" step="any" value="${+g.d.toFixed(3)}" class="w1"></label></div><div class="row">${x ? '<button type="button" class="mkx">刪除</button>' : ''}<button type="button" id="ctP">試聽</button><button type="button" data-a="dclose">取消</button><button class="on" value="ok" ${pvTouch || isPh() ? 'autofocus' : ''}>${x ? '確定' : '新增'}</button></div>`);
+  const fm = $('#dlg form'), N = $('#ctN'), sh = nm => { const p = notePc(v.r); fm.querySelector('[data-ct=r]').innerHTML = opt(CRS.map((_, i) => [i, i === p ? v.r : crRoot(i, K)]), p); fm.querySelector('[data-ct=q]').value = v.q; fm.querySelector('[data-ct=v]').innerHTML = opt(CHQ[v.q].t.map((y, i) => [i, chNote(v.r, y)]), v.v); if (nm) N.value = crName(v); $('#ctE').hidden = true; fm.querySelector('.row .on').disabled = false; fm.querySelectorAll('[data-ctq]').forEach((b, i) => b.classList.toggle('on', Q[i].r === v.r && Q[i].q === v.q)); }; sh(true);
+  N.addEventListener('input', () => { const c = chParse(N.value); if (c) { Object.assign(v, c); sh(); } else { $('#ctE').hidden = !N.value.trim(); fm.querySelector('.row .on').disabled = true; } });
+  fm.addEventListener('change', e => { const f = e.target.dataset.ct; if (!f) return; if (f === 'r') v.r = crRoot(+e.target.value, K); else if (f === 'q') { v.q = e.target.value; v.v = Math.min(v.v, CHQ[v.q].t.length - 1); } else v.v = +e.target.value; sh(true); chPlay({ ...v, o: 0 }, 1.2); });
+  fm.addEventListener('click', e => { const q = e.target.dataset.ctq; if (q) { Object.assign(v, Q[q]); sh(true); chPlay({ ...v, o: 0 }, 1.2); } if (e.target.id === 'ctP') chPlay({ ...v, o: 0 }, 1.2); if (e.target.matches('.mkx')) $('#dlg').close('del'); });
+  const r = await pr; chHush(); if (!r || x && !ctL().includes(x)) return; if (r.v === 'del') return ctDel1([x]); const d = clamp(+r.f.get('d') || g.d, CTMIN, 256);
+  edit(() => { const c = ctNew(), n = { id: x?.id || uid(), s: g.s, ...v, d }; if (x) c.L.splice(c.L.indexOf(x), 1); ctPut(c.L, [n]); U.cts = new Set([n.id]); }, rArr); drawRoll();
+}
+const ctDel1 = S => { if (!S.length) return; edit(() => { P.ct.L = P.ct.L.filter(x => !S.includes(x)); U.cts.clear(); }, rArr); drawRoll(); };
+const ctCopy1 = S => { if (!S.length) return false; const o = S[0].s; ctBd = S.map(x => ({ ...x, s: x.s - o })); lastBd = 'h'; toast(S.length > 1 ? `已拷貝 ${S.length} 個和弦` : '已拷貝和弦'); return true; };
+const ctPaste = at => { if (!ctBd?.length) return toast('還沒有拷貝任何和弦'); edit(() => { const N = ctCopy(ctBd).map(x => ({ ...x, s: x.s + at })); ctPut(ctNew().L, N); P.ct.on = true; U.cts = new Set(N.map(x => x.id)); }, rArr); drawRoll(); };
+const ctEnd = S => Math.max(...S.map(x => x.s + x.d));
+/* 移動或改長度：每次都從原本的樣子重算，拖過頭再拖回來不會吃掉別的和弦 */
+const ctMove = (B, S, d) => { const I = new Set(S.map(x => x.id)); d = Math.max(d, -S[0].s); P.ct.L = ctPut(structuredClone(B.filter(x => !I.has(x.id))), S.map(x => ({ ...x, s: x.s + d }))); }, ctSize = (B, x, d) => { P.ct.L = ctPut(structuredClone(B.filter(y => y.id !== x.id)), [{ ...x, d: Math.max(CTMIN, d) }]); };
+$('#chs').addEventListener('pointerdown', e => {
+  if (e.button) return; const el = $('#chs'), b = ctX(e), x = ctAt(ctL(), b), th = e.pointerType === 'touch'; if (!th && dbl(e)) { e.preventDefault(); return ctDlg(x, b); }
+  const go = () => {
+    if (!x) return drag(el, e, () => { }, mv => { if (!mv) { if (U.cts.size) ctPick(null); U.ins = Math.max(0, snapA(b)); drawArr(); } });
+    const w = x.d * U.az, edge = (x.s + x.d - b) * U.az < (th ? 16 : 7) && w > (th ? 44 : 18), was = U.cts.has(x.id), add = e.shiftKey || e.ctrlKey || e.metaKey; if (!was && !add) ctPick(x); const B = structuredClone(ctL()), S = B.filter(y => y.id === x.id || !add && U.cts.has(y.id)); let st = false;
+    drag(el, e, (dx, dy, v) => { if (!st) { snap(); st = true; if (!U.cts.has(x.id)) ctPick(x, true); } if (edge) ctSize(B, x, snapA(x.s + x.d + dx / U.az, v) - x.s); else ctMove(B, S, snapA(x.s + dx / U.az, v) - x.s); drawArr(); }, mv => { if (st) { eng.sync(); save(); rArr(); drawRoll(); } else if (!mv) { if (add) ctPick(x, true); else if (was && U.cts.size > 1) ctPick(x); } });
+  };
+  /* 手指在還沒選取的和弦或空白處滑動是捲動；選取後才拖得動，按住不放也可以直接拖 */
+  if (th && !(x && U.cts.has(x.id))) return panOr(e, panA(), go); go();
+});
+$('#chs').addEventListener('pointermove', e => { if (e.pointerType === 'touch' || e.buttons) return; const b = ctX(e), x = ctAt(ctL(), b); $('#chs').style.cursor = !x ? 'copy' : (x.s + x.d - b) * U.az < 7 && x.d * U.az > 18 ? 'ew-resize' : 'grab'; });
+$('#chs').addEventListener('click', e => { if (e.pointerType === 'touch') { if (!tapD2) return; tapD2 = false; e.stopPropagation(); const b = ctX(e); return ctDlg(ctAt(ctL(), b), b); } const c = e.detail === 0 && e.target.closest('.cx'); if (c) ctDlg(ctL().find(x => x.id === c.dataset.cx)); });
+$('#chs').addEventListener('focusin', e => { const c = e.target.closest('.cx'); if (c && !U.cts.has(c.dataset.cx) && c.matches(':focus-visible')) ctPick(ctL().find(x => x.id === c.dataset.cx)); });
+document.addEventListener('pointerdown', e => { if (U.cts.size && !e.target.closest?.('#chs,#arrTools,.menu,dialog,#toast')) { U.cts.clear(); if (U.view === 'arr') drawCt(); } }, true);
+function ctKey(e, k, low, cmd) {
+  const S = ctSel(); if (!S.length || U.view !== 'arr') return false; const st = Math.max(CTMIN, Math.min(gridA() || 1, 4)), f = cmd ? { c: () => ctCopy1(S), x: () => { ctCopy1(S); ctDel1(S); }, v: () => ctPaste(ctEnd(S)), d: () => { ctCopy1(S); ctPaste(ctEnd(S)); }, a: () => { U.cts = new Set(ctL().map(x => x.id)); drawArr(); } }[low] : { Delete: () => ctDel1(S), Backspace: () => ctDel1(S), ArrowLeft: () => mv(-1), ArrowRight: () => mv(1) }[k];
+  function mv(d) { edit(() => e.shiftKey ? ctSize(ctL(), S[0], S[0].d + d * st) : ctMove(ctL(), structuredClone(S), d * st), rArr); drawRoll(); }
+  if (!f) return false; e.preventDefault(); f(); return true;
+}
+function ctCtx(x, y, e) {
+  const b = ctX(e), c = ctAt(ctL(), b); if (!c) return menu(x, y, [['在這裡新增和弦…', () => ctDlg(null, b)], ...(ctBd ? [['貼上和弦', () => ctPaste(ctGap(b).s)]] : []), '-', ...ctList()]);
+  if (!U.cts.has(c.id)) ctPick(c); const S = ctSel(); menu(x, y, [['編輯…', () => ctDlg(c)], ['試聽', () => chPlay({ ...c, o: 0 }, 1.4)], ['拷貝', () => ctCopy1(S)], ['就地複製', () => { ctCopy1(S); ctPaste(ctEnd(S)); }], ...(ctBd ? [['貼到後面', () => ctPaste(ctEnd(S))]] : []), ['選取全部和弦', () => { U.cts = new Set(ctL().map(q => q.id)); drawArr(); }], ['刪除', () => ctDel1(S)], '-', ...ctList()]);
+}
+const ctShow = v => { edit(() => { ctNew().on = v; U.cts.clear(); }, rArr); };
+const ctList = () => [['文字產生和弦與旋律…', () => genOpen()], ...(U.cp.length ? [['加入「和弦進行」', ctFromCp]] : []), ...(ctL().length ? [['轉成 MIDI 音軌', ctMidi], ['清空和弦軌', () => ctDel1([...ctL()])]] : []), [(U.ctn ? '✓ ' : '') + '鋼琴捲軸顯示和弦音', ctTone], '-', ['收起和弦軌', () => ctShow(false)]];
+const ctTone = () => { U.ctn = !U.ctn; ls.set('ctn', U.ctn ? '1' : ''); drawRoll(); toast(U.ctn ? '編曲片段的鋼琴捲軸會標出當下和弦的組成音' : '鋼琴捲軸不再標出和弦音'); };
+/* 放進和弦軌：同一段原本的和弦會被取代，按一次復原就能還原 */
+function ctAdd(N, msg) { if (!N.length) return; if (ctL().length + N.length > CTMAX) return toast(`和弦軌最多放 ${CTMAX} 個和弦`); const a = N[0].s, b = ctEnd(N), was = ctCut(ctL(), a, b).length; edit(() => { const c = ctNew(); c.on = true; ctPut(c.L, N.map(({ s, d, r, q, v }) => ({ id: uid(), s, d, r, q, v: v || 0 }))); U.cts.clear(); }); if (U.view !== 'arr') A.view({ dataset: { v: 'arr' } }); goSee(a); toast(was ? `已放進和弦軌，取代了原本的 ${was} 個和弦` : msg || `已把 ${N.length} 個和弦放進和弦軌`, 4000); }
+const goSee = t => { const w = $('#lanes').clientWidth / U.az; if (t < U.ax || t > U.ax + w * .9) { U.ax = Math.max(0, t - w * .1); drawArr(); } };
+function ctFromCp() { let s = nextBar(P, U.ins); const N = U.cp.map(c => { const x = { s, d: c.b, r: c.r, q: c.q, v: clamp(c.v | 0, 0, CHQ[c.q].t.length - 1) }; s += c.b; return x; }).filter(ctOk); ctAdd(N); }
+const ctChs = L => L.map(x => ({ s: x.s, d: x.d, n: crName(x), k: ctPcs(x) })), genInst = () => PRESETS.find(p => p.n === '實錄平台鋼琴').make();
+function ctMidi() {
+  const L = ctL(); if (!L.length) return; const a = barAt(P, L[0].s).t, e = ctEnd(L), z = nextBar(P, e), M = L.map(x => ({ ...x, s: x.s - a, g: [x.s - a] })); let n = 0;
+  edit(() => { const t = addTrack('midi', '和弦', genInst()), N = crNotes(M, { low: true, beat: false }); n = L.length; const x = { id: uid(), start: a, len: z - a, off: 0, clip: { id: uid(), name: '和弦', len: z - a, notes: N, chs: ctChs(M) } }; placeClip(t, x); pickArr(t, x.id); }); toast(`已把 ${n} 個和弦放進新的 MIDI 音軌`);
+}
+/* 鋼琴捲軸：標出和弦軌當下和弦的組成音。只畫底色，不會動到音符 */
+function ctRoll(g, c, q, X, Y, W) {
+  if (!U.ctn || q.dr || !ctL().length || U.ref?.k !== 'a') return; let o, a, b; if (c.multi) { o = MC.o; a = 0; b = c.len; } else { const r = trk(U.ref.tr)?.arr.find(x => x.id === U.ref.id); if (!r) return; o = r.start - r.off; a = r.off; b = Math.min(c.len, r.off + r.len); }
+  for (const x of ctL()) { const s = Math.max(a, x.s - o), e = Math.min(b, x.s + x.d - o); if (e - s < EPS || X(e) < q.kw || X(s) > W) continue; const l = Math.max(X(s), q.kw), w = Math.min(X(e), W) - l, K = new Set(ctPcs(x)), r = notePc(x.r); g.fillStyle = css('acc'); q.R.forEach((p, i) => { const y = Y(i); if (!K.has(p % 12) || y < q.top - q.rh || y > q.bot) return; g.globalAlpha = p % 12 === r ? .34 : .2; g.fillRect(l, y, w - 1, q.rh - 1); }); g.globalAlpha = 1; }
+}
 
 /* 拖曳音軌標題的下緣調整高度，拖到很窄就收合；雙擊回到預設 */
 document.addEventListener('pointerdown', e => {
@@ -831,7 +920,7 @@ function scaleN(f) {
 }
 function rollMenu(e) {
   const c = clipOf(); if (c && caOn()) return caMenu(e, c); if (!c?.notes) return; const q = geo(), h = e.offsetY < q.bot && e.offsetX > q.kw && noteHit(c, q, e.offsetX, e.offsetY); if (h && !U.ns.has(h.n)) U.ns = new Set([h.n]); if (!h && e.offsetX > q.kw) U.rp = clamp(Math.round((U.rx + (e.offsetX - q.kw) / U.rz) / U.grid) * U.grid, 0, c.len); drawRoll();
-  menu(e.clientX, e.clientY, [...(U.ns.size ? [['剪下音符', cutN], ['拷貝音符', copyN]] : []), ...(noteBd ? [['貼上音符', pasteN]] : []), ...(U.ns.size ? [['就地複製', dupl]] : []), ['全選音符', () => { U.ns = new Set(c.notes); drawRoll(); }], '-', ['快 2 倍', () => scaleN(.5)], ['慢 2 倍', () => scaleN(2)], ...(U.ns.size ? ['-', ['刪除', del]] : [])]);
+  menu(e.clientX, e.clientY, [...(U.ns.size ? [['剪下音符', cutN], ['拷貝音符', copyN]] : []), ...(noteBd ? [['貼上音符', pasteN]] : []), ...(U.ns.size ? [['就地複製', dupl]] : []), ['全選音符', () => { U.ns = new Set(c.notes); drawRoll(); }], ...(ctL().length && U.ref?.k === 'a' && !drumT() ? [[(U.ctn ? '✓ ' : '') + '顯示和弦軌的和弦音', ctTone]] : []), '-', ['快 2 倍', () => scaleN(.5)], ['慢 2 倍', () => scaleN(2)], ...(U.ns.size ? ['-', ['刪除', del]] : [])]);
 }
 /* 顯示整段：把整個片段縮到一個畫面；已經是整段時回到平常的大小 */
 const rollKw = c => caOn() ? CAW : drumT() ? 76 : 44, rollAll = c => ($('#rollw').clientWidth - rollKw(c) - 8) / c.len, zMin = c => Math.min(6, rollAll(c)), isAll = c => U.rx < .01 && U.rz <= rollAll(c) * 1.02, barStep = z => { let k = 1; while (k * P.sig * z < 30) k *= 2; return k; };
@@ -846,7 +935,7 @@ function drawRoll() {
   const q = geo(), { g, W, H } = cv(el), X = b => q.kw + (b - U.rx) * U.rz, Y = i => q.top + (i - U.ry) * q.rh, t = T(U.ref.tr); g.font = '12px "IBM Plex Sans Condensed","Noto Sans TC",sans-serif';
   g.save(); g.beginPath(); g.rect(0, q.top, W, q.gh); g.clip();
   q.R.forEach((p, i) => { const y = Y(i); if (y < 0 || y > q.bot) return; const bl = [1, 3, 6, 8, 10].includes(p % 12); g.fillStyle = css(q.dr ? (i >> 2) % 2 ? 'black' : 'panel' : P.scale.type !== 'chromatic' ? inScale(p) ? 'panel' : 'black' : bl ? 'black' : 'panel'); g.fillRect(q.kw, y, W, q.rh - 1); });
-  g.restore(); g.fillStyle = css('panel'); g.fillRect(0, 0, W, q.top); g.fillStyle = css('field'); g.fillRect(q.kw, q.bot + 2, W, q.vh);
+  ctRoll(g, c, q, X, Y, W); g.restore(); g.fillStyle = css('panel'); g.fillRect(0, 0, W, q.top); g.fillStyle = css('field'); g.fillRect(q.kw, q.bot + 2, W, q.vh);
   const bs = barStep(U.rz), gs = U.rz < 5 ? P.sig : U.grid * U.rz < 7 ? 1 : U.grid; for (let i = Math.max(0, Math.floor(U.rx / gs)), b; (b = i * gs, X(b) < W); i++) { if (X(b) < q.kw) continue; const bar = Math.abs(b / P.sig - Math.round(b / P.sig)) < EPS, bt = Math.abs(b - Math.round(b)) < EPS; g.fillStyle = css(bar ? 'grid2' : 'grid'); g.globalAlpha = bar ? 1 : bt ? .9 : .45; g.fillRect(Math.round(X(b)), bar ? 0 : q.top, 1, H); g.globalAlpha = 1; if (bar && Math.round(b / P.sig) % bs === 0) { g.fillStyle = css('dim'); g.fillText(b / P.sig + 1 + (c.multi ? barAt(P, MC.o).n : 0), X(b) + 4, 12); } }
   const col = c.color || t.color; g.save(); g.beginPath(); g.rect(q.kw, 0, W, H); g.clip();
   for (const n of c.notes) { const i = q.R.indexOf(n.p), x = X(n.s), w = Math.max(3, n.d * U.rz - 1), s = U.ns.has(n); if (i >= 0) { const y = Y(i); if (y > q.top - q.rh && y < q.bot) { g.save(); g.beginPath(); g.rect(q.kw, q.top, W, q.gh); g.clip(); g.globalAlpha = .45 + n.v / 127 * .55; g.fillStyle = col; g.fillRect(x, y, w, q.rh - 1); g.globalAlpha = 1; g.strokeStyle = css('ink'); g.lineWidth = s ? 2.5 : 1; g.strokeRect(x + .5, y + .5, w - 1, q.rh - 2); if (!q.dr && w > 26) { g.fillStyle = '#17171a'; g.fillText(nn(n.p), x + 4, y + 11); } g.restore(); } } }
@@ -1223,12 +1312,6 @@ function putMidi(r, t, c, a, nc, name, tag, mute) {
   if (a) { const x = { id: uid(), start: a.start, len: a.len, off: a.off, clip: nc }; placeClip(q, x); pickArr(q, x.id); } else { q.clips[r.slot] = nc; U.slot = r.slot; U.ref = { k: 's', tr: q.id, slot: r.slot }; } U.ns = new Set(); fitRoll(); return q;
 }
 /* ───── 辨識和弦：分析在 chordrec.js，這裡是操作畫面與建立音軌 ───── */
-const CRS = ['C', 'C♯', 'D', 'E♭', 'E', 'F', 'F♯', 'G', 'A♭', 'A', 'B♭', 'B'], CRSH = ['C', 'C♯', 'D', 'D♯', 'E', 'F', 'F♯', 'G', 'G♯', 'A', 'A♯', 'B'], CRSF = ['C', 'D♭', 'D', 'E♭', 'E', 'F', 'G♭', 'G', 'A♭', 'A', 'B♭', 'B'];
-/* 依調性決定寫升記號或降記號，例如 F 大調寫 B♭ 而不是 A♯ */
-function crRoot(pc, K) { if (!K) return CRS[pc]; const p = keyPos(K), sc = K.type === 'minor' ? [0, 2, 3, 5, 7, 8, 10] : [0, 2, 4, 5, 7, 9, 11], i = sc.indexOf((pc - K.root + 12) % 12), n = i >= 0 ? chNote((K.type === 'minor' ? CWN : CWM)[p], [sc[i], i + 1]) : ''; return /^[A-G][♯♭]?$/.test(n) && !/^(E♯|B♯|C♭|F♭)$/.test(n) ? n : (p >= 6 ? CRSF : p >= 2 ? CRSH : CRS)[pc]; }
-const crName = x => x.r == null ? '無和弦' : chName(x) + (x.v ? '/' + chNote(x.r, CHQ[x.q].t[x.v]) : '');
-/* 和弦換成音符：上面是助手的柱式排列，low 另外加一個低音（轉位時是最低的那個音） */
-function crNotes(L, { low, beat }) { const N = []; for (const x of L) { if (x.r == null) continue; const T = chNotes({ r: x.r, q: x.q, v: x.v }).map(n => n.p); if (low) T.unshift(36 + (notePc(x.r) + CHQ[x.q].t[x.v][0]) % 12); const S = beat ? x.g.map((s, i) => [s, (x.g[i + 1] ?? x.s + x.d) - s]) : [[x.s, x.d]]; for (const [s, d] of S) for (const p of T) N.push({ id: uid(), p, s, d: d * .98, v: 92 }); } return N; }
 /* 音符改過、和名稱對不起來的和弦就不顯示名稱 */
 const crSee = (c, h) => { const S = new Set(); for (const n of c.notes) if (n.s >= h.s - .01 && n.s < h.s + h.d - .01) S.add(n.p % 12); return S.size === h.k.length && h.k.every(p => S.has(p)); };
 let crOn = false; async function toChords(r = U.ref) {
@@ -1257,9 +1340,9 @@ let crOn = false; async function toChords(r = U.ref) {
   <div class="crb" role="group" aria-label="試聽"><button type="button" data-cr="src">原音檔</button><button type="button" data-cr="ch">和弦</button><button type="button" data-cr="both">一起播放</button><output id="crK"></output></div>
   <div class="crl" id="crL"></div><div class="cre" id="crE"></div>
   <div class="crt"><label>彈法<select id="crB">${opt([['0', '長音'], ['1', '每拍彈一次']], '0')}</select></label><label class="o"><input type="checkbox" id="crO" checked><span>加上低音</span></label></div>
-  <p>伴奏清楚的音樂比較準。只有鼓、清唱或樂器很多的混音可能不準，請自己聽過再使用。</p></div><div class="row"><output id="crN"></output><button type="button" data-a="dclose">取消</button><button class="on" value="ok">建立 MIDI 音軌</button></div>`);
+  <p>伴奏清楚的音樂比較準。只有鼓、清唱或樂器很多的混音可能不準，請自己聽過再使用。</p></div><div class="row"><output id="crN"></output><button type="button" data-a="dclose">取消</button>${a ? '<button value="ct" class="crx">放進和弦軌</button>' : ''}<button class="on" value="ok">建立 MIDI 音軌</button></div>`);
   const fm = $('#dlg form'), at = x => { const q = info[x.i]; return `${q.n + 1}${q.bt ? '.' + (q.bt + 1) : ''}`; };
-  const list = () => { $('#crL').innerHTML = L.map((x, i) => `<button type="button" data-ci="${i}" class="${i === sel ? 'on' : ''}${x.r == null ? ' no' : x.c < .5 && !x.ed ? ' un' : ''}" aria-pressed="${i === sel}"><small translate="no">${at(x)}</small><b ${x.r == null ? '' : 'translate="no"'}>${crName(x)}</b>${x.r != null && x.c < .5 && !x.ed ? '<i>不確定</i>' : ''}</button>`).join(''); const n = L.filter(x => x.r != null).length, u = L.filter(x => x.r != null && x.c < .5 && !x.ed).length; $('#crN').textContent = !n ? '沒有辨識到和弦' : u ? `${n} 個和弦，${u} 個不確定` : `${n} 個和弦`; fm.querySelector('.row .on').disabled = !n; $('#crK').textContent = K ? `大約是 ${keyName(K)}` : ''; };
+  const list = () => { $('#crL').innerHTML = L.map((x, i) => `<button type="button" data-ci="${i}" class="${i === sel ? 'on' : ''}${x.r == null ? ' no' : x.c < .5 && !x.ed ? ' un' : ''}" aria-pressed="${i === sel}"><small translate="no">${at(x)}</small><b ${x.r == null ? '' : 'translate="no"'}>${crName(x)}</b>${x.r != null && x.c < .5 && !x.ed ? '<i>不確定</i>' : ''}</button>`).join(''); const n = L.filter(x => x.r != null).length, u = L.filter(x => x.r != null && x.c < .5 && !x.ed).length; $('#crN').textContent = !n ? '沒有辨識到和弦' : u ? `${n} 個和弦，${u} 個不確定` : `${n} 個和弦`; fm.querySelectorAll('.row .on,.crx').forEach(b => b.disabled = !n); $('#crK').textContent = K ? `大約是 ${keyName(K)}` : ''; };
   const edt = () => { const x = L[sel], E = $('#crE'); if (!x) { E.innerHTML = ''; return; } const pc = x.r == null ? -1 : notePc(x.r); E.innerHTML = `<label>根音<select data-ce="r">${opt([['', '無和弦'], ...CRS.map((_, i) => [String(i), i === pc ? x.r : crRoot(i, K)])], pc < 0 ? '' : String(pc))}</select></label><label>種類<select data-ce="q" ${x.r == null ? 'disabled' : ''}>${Object.entries(CHQ).map(([q, y]) => `<option value="${q}" ${q === (x.q || 'maj') ? 'selected' : ''}>${y.n}</option>`).join('')}</select></label><label>最低音<select data-ce="v" ${x.r == null ? 'disabled' : ''}>${x.r == null ? '' : CHQ[x.q].t.slice(0, 4).map((y, i) => `<option value="${i}" ${i === x.v ? 'selected' : ''}>${chNote(x.r, y)}</option>`).join('')}</select></label><button type="button" data-cr="one" ${x.r == null ? 'disabled' : ''}>試聽</button><button type="button" data-cr="del" ${x.r == null ? 'disabled' : ''}>刪除</button>`; };
   const halt = () => { clearInterval(tm); if (src) { const o = src; src = null; o.g.gain.setTargetAtTime(0, ctx.currentTime, .02); setTimeout(() => { o.N.forEach(x => { try { x.stop(); } catch { } }); o.g.disconnect(); }, 150); } mode = ''; fm.querySelectorAll('[data-cr]').forEach(b => b.classList.remove('on')); fm.querySelectorAll('.now').forEach(b => b.classList.remove('now')); };
   const tone = (o, x, t0, t1) => { if (x.r == null || t1 <= t0) return; for (const n of crNotes([{ ...x, s: 0, d: 1, g: [0] }], { low: true })) { const v = ctx.createOscillator(), e = ctx.createGain(); v.type = 'triangle'; v.frequency.value = 440 * 2 ** ((n.p - 69) / 12); e.gain.setValueAtTime(0, t0); e.gain.linearRampToValueAtTime(n.p < 48 ? .16 : .085, t0 + .015); e.gain.setTargetAtTime(.04, t0 + .02, .5); e.gain.setTargetAtTime(0, Math.max(t0 + .05, t1 - .06), .03); v.connect(e).connect(o.g); v.start(t0); v.stop(t1 + .2); o.N.push(v); } };
@@ -1274,8 +1357,85 @@ let crOn = false; async function toChords(r = U.ref) {
     if (el.id === 'crB') O.beat = el.value === '1'; else if (el.id === 'crO') O.low = el.checked; else { if (ed && !confirm(tx('重新計算會取消您修改過的和弦，要繼續嗎？'))) { $('#crG').value = O.g; $('#cr7').checked = O.seven; return; } O.g = $('#crG').value; O.seven = $('#cr7').checked; halt(); calc(); list(); edt(); }
   });
   list(); edt(); const ok = await pr; halt(); if (!ok || !P.tracks.includes(t) || clipOf(r) !== c) return; const J = []; for (const x of L) { const l = J[J.length - 1]; if (l && l.r === x.r && l.q === x.q && l.v === x.v) { l.d += x.d; l.g = [...l.g, ...x.g]; } else J.push({ ...x }); }
+  if (ok.v === 'ct') { const N = []; for (let k = 0, m = 0; k < a.off + a.len - EPS && m < 400; k += c.len, m++) N.push(...ctCut(J.filter(x => x.r != null).map(({ s, d, r, q, v }) => ({ s: s + k, d, r, q, v })), a.off, a.off + a.len).map(x => ({ ...x, s: x.s + a.start - a.off }))); return ctAdd(N); }
   const V = J.filter(x => x.r != null), Nm = `${t.name} ${tx('和弦')}`; edit(() => { putMidi(r, t, c, a, { id: uid(), name: `${c.name} ${tx('和弦')}`, len: c.len, notes: crNotes(J, O), chs: V.map(x => ({ s: x.s, d: x.d, n: crName(x), k: CHQ[x.q].t.map(([y]) => (notePc(x.r) + y) % 12) })) }, Nm, 'crt'); }); toast(`已建立 ${V.length} 個和弦，放在「${Nm}」音軌`);
 }
+/* ───── 文字產生和弦與旋律：規則在 compose.js，這裡是操作畫面 ───── */
+const GS = { text: '', key: '', bars: '', what: 'both', mode: 'dev', L: [], sel: 0, paste: '', m: null, K: null }, GNEX = ['下雨的夜晚，有點寂寞的鋼琴', '輕快開心的流行歌', '咖啡店裡慵懶的爵士', '史詩電影感，激昂', '簡單可愛的遊戲音樂', '鋼琴分解和弦，輕柔的小提琴旋律'];
+/* 描述裡的樂器與奏法（players.js）。沒寫樂器的部分用鋼琴 */
+const genSnd = p => PRESETS.find(x => x.n === p?.p)?.make() || genInst(), genPs = c => [['和弦', c.cn, c.pl?.ch], ['旋律', c.mn, c.pl?.me], ['貝斯', c.bn || [], c.pl?.ba]].filter(x => x[1].length), plN = k => esc(PLAY[k].n[LANG]), arN = k => esc(ARTS[k].n[LANG]);
+function genPlay(p) {
+  if (!p) return ''; const b = s => `<b data-notx>${s}</b>`, J = L => L.join(/^(zh|hans|ja)$/.test(LANG) ? '、' : ', '), o = [['和弦：', p.ch], ['旋律：', p.me], ['貝斯：', p.ba]].filter(x => x[1]).map(([t, x]) => `<span><span>${t}</span>${b(plN(x.k))}</span>`), W = {
+    auto: () => '沒有寫誰彈和弦、誰彈旋律，先這樣分配。', solo: (m, c) => `「${plN(m)}」一次只演奏一個音，和弦改用「${plN(c)}」。`, line: k => `「${plN(k)}」一次只演奏一個音，和弦會拆成一個一個的音。`, def: k => `沒有寫要用的樂器，先用「${plN(k)}」。`, off: L => `<span>這次沒有用到：</span>${b(J(L.map(plN)))}`, near: (k, n) => `音色庫沒有「${plN(k)}」，先用最接近的「${esc(tx(n))}」。`,
+    both: (a, c, k) => `「${arN(a)}」和「${arN(c)}」不能同時使用，先用「${arN(k)}」。`, slide: () => '滑音用快速經過的音來表現，不是真正連續的滑動。', nome: L => `<span>只能用在旋律，這次沒有用到：</span>${b(J(L.map(arN)))}`, noch: L => `<span>只能用在和弦，這次沒有用到：</span>${b(J(L.map(arN)))}`, trem: () => '這個音色沒有震音，改用快速重複的音。', novib: k => `「${plN(k)}」的音色沒有另外的揉弦，這次沒有加上。`, nopl: k => `「${plN(k)}」的音色沒有撥弦，改成短音。`, drum: () => GDRUM };
+  return `<p class="gns gni">${o.join('')}</p>${p.arts.length ? `<p class="gni"><span>演奏方式：</span>${b(J(p.arts.map(arN)))}</p>` : ''}${p.why.map(([k, ...a]) => `<p>${W[k](...a)}</p>`).join('')}`;
+}
+const GDRUM = '這裡只產生和弦與旋律，沒有鼓。鼓組節奏可以從「樂句」加入。';
+/* 產生用的調：自己選的，其次是描述裡寫的，再來是專案的調性 */
+function genKey(m) { if (GS.key) { const [r, t] = GS.key.split('.'); return { key: { root: +r, type: t }, src: 'own' }; } if (m.key) return { key: m.key, src: 'text' }; const k = P.songKey || (P.scale.type !== 'chromatic' ? P.scale : null) || detectKey(P.tracks) || { root: 0, type: 'major' }; return { key: { root: k.root, type: K7[k.type] ? k.type : K7OF[k.type] || 'major' }, mel: /^pm/.test(k.type) ? 'pent' : '', src: 'proj' }; }
+const genAt = () => U.view === 'arr' ? nextBar(P, U.ins) : 0, genB = (at, n) => { if (U.view !== 'arr') return Array(n).fill(P.sig); const o = []; let t = at; for (let i = 0; i < n; i++) { const q = barAt(P, t + EPS); o.push(q.e - q.t); t = q.e; } return o; };
+const genN = m => { const v = Math.round(+GS.bars); return clamp(GS.bars !== '' && v >= 1 ? v : m.bars || 8, 1, GAI.bars); };
+function genRun() { const m = readMood(GS.text), k = genKey(m), n = genN(m), B = genB(genAt(), n), o = { key: k.key, mel: k.mel, B, bpm: bpmAt(P, genAt()), what: GS.what, pl: planPlay(m.play, GS.what) }, s = Math.random() * 2 ** 31 | 0; Object.assign(GS, { m, K: k, B, bpm: o.bpm, sel: 0, L: [0, 1, 2, 3].map(i => compose(m, o, s + i * 7919, i)) }); }
+function genNote() {
+  const { m, K, B, L } = GS, w = a => `<b data-notx>${a.map(esc).join('、')}</b>`, o = [], k = keyName(K.key), c = L[0];
+  if (m.empty) o.push('<p>沒有寫描述，先用一般的流行風格產生。</p>'); else if (m.none) o.push('<p class="bad">看不懂這段描述，先用一般的流行風格產生。可以改寫成心情、風格或快慢，例如「輕快的流行歌」。</p>');
+  o.push(genPlay(c.pl)); if (!c.pl && m.play.drum) o.push(`<p>${GDRUM}</p>`); if (m.hit.length) o.push(`<p><span>依照這些字：</span>${w(m.hit)}</p>`); if (m.no.length) o.push(`<p><span>避開：</span>${w(m.no)}</p>`); if (m.hit.length || m.no.length || c.pl) o.push('<p>其他的字沒有用到。</p>');
+  o.push(`<p class="gns"><span>${k}</span><span>${B.length} 小節</span><span>${+GS.bpm.toFixed(2)} BPM</span></p>`);
+  const T = [...new Set(L.filter(x => x.off).map(x => x.tonic))]; if (T.length) o.push(`<p>${T.length && L.every(x => x.off) ? `音符都在 ${k}裡，但以 ${T[0]} 為中心，聽起來更接近描述。` : `音符都在 ${k}裡，有幾個結果以 ${T[0]} 為中心。`}</p>`);
+  if (m.cm) o.push('<p>描述裡同時有明亮和憂傷，所以兩種都做了。</p>'); if (m.cp) o.push('<p>同時寫了快和慢，音符的疏密取中間。</p>'); if (K.src === 'text' && !sameNotes(genKey({}).key, K.key)) o.push('<p>描述裡的調性和專案不同。音符會用描述的調性，專案設定不變。</p>');
+  if (m.bpm && Math.abs(m.bpm - GS.bpm) > .5 || m.p) o.push('<p>快慢只影響音符的疏密，專案的速度不變。</p>'); if (m.bars > GAI.bars && GS.bars === '') o.push(`<p>一次最多產生 ${GAI.bars} 小節。</p>`); return o.join('');
+}
+function genDraw() { $$('#gnL canvas').forEach((el, i) => { const c = GS.L[i], { g, W, H } = cv(el), A = [...c.cn, ...c.mn, ...(c.bn || [])]; if (!A.length) return; const lo = Math.min(...A.map(n => n.p)) - 1, hi = Math.max(...A.map(n => n.p)) + 1, h = H / (hi - lo + 1); for (const [L, col, a] of [[c.cn, 'dim', .6], [c.bn || [], 'dim', .6], [c.mn, 'acc', 1]]) { g.fillStyle = css(col); g.globalAlpha = a; for (const n of L) g.fillRect(n.s / c.len * W, (hi - n.p) * h, Math.max(1.5, n.d / c.len * W - 1), Math.max(2, h)); } g.globalAlpha = 1; }); }
+function genList() {
+  const el = $('#gnL'); if (!el) return; const e = c => { const s = c.C.slice(0, 8).map(crName).join('  ') + (c.C.length > 8 ? ' …' : ''); return `<b translate="no">${esc(s)}</b>`; };
+  $('.gne').hidden = !!GS.L.length; $('#gnN').innerHTML = !GS.L.length ? '' : GS.L[0].ai ? genPlay(GS.L[0].pl) : genNote(); el.innerHTML = GS.L.map((c, i) => `<div class="gn${i === GS.sel ? ' on' : ''}"><label><input type="radio" name="gs" value="${i}" ${i === GS.sel ? 'checked' : ''}><span class="gnh"><span>${c.ai ? '貼上的內容' : GSTY[c.st].n}</span>${c.ai || !c.cn.length ? '' : `<small>${GCOMP[c.bp]}</small>`}<small>${c.cn.length + c.mn.length + (c.bn?.length || 0)} 個音符</small></span>${c.C.length ? e(c) : ''}<canvas aria-hidden="true"></canvas></label><button type="button" class="gnv" data-gv="${i}" aria-pressed="false">試聽</button></div>`).join('');
+  $('#dlg form .row .on').disabled = !GS.L.length; const r = $('#gnR'); if (r) r.textContent = GS.L.length && !GS.L[0].ai ? '再產生一次' : '產生'; genDraw();
+}
+async function genPv(c, el) {
+  if (pv.it?.gen === c) return pvStop(); pvStop(); const no = pv.no, it = pv.it = { kind: 'loop', n: 'gen', cat: '', gen: c }; el.classList.add('on'); el.setAttribute('aria-pressed', 'true'); await ctx.resume(); if (pv.no !== no) return; if (!eng.strips.get(P.master.id)) return pvStop();
+  const D = []; for (const [, N, p] of genPs(c)) { const z = D.find(x => x.k === (p?.p || '')); if (z) z.N.push(...N); else D.push({ k: p?.p || '', N: [...N], inst: genSnd(p) }); }   /* 每種樂器各走一條，音色相同就共用 */
+  if (await needLib([...new Set(D.flatMap(x => instLibs(x.inst)))]) === false && pv.no === no) return pvStop(); if (pv.no !== no) return; const Q = D.map(({ N, inst }, i) => { const f = { ...pvTrack(it, inst), vol: -6, pan: 0, sends: [0, 0], sp: null, fx: [], mfx: [] }; if (!i) return { N, f, s: pvStrip(f) }; const s = new Strip(eng, 'pv' + i); s.an.connect(eng.strips.get(P.master.id).vol); s.sync(f, true); (pv.xs ||= []).push(s); return { N, f, s }; }), spb = 60 / GS.bpm || 60 / P.bpm; let b = 0; pvLoop(Q[0].s, spb, t => { for (const { N, f, s } of Q) for (const n of N) if (n.s >= b - EPS && n.s < b + 1 - EPS) { const on = t + (n.s - b) * spb; s.note(f, n.p, n.v, on, on + n.d * spb); } b = (b + 1) % c.len; });
+}
+async function genOpen() {
+  if (eng.rec || P.tracks.some(t => RT(t.id).rec)) return toast('錄音中，請先停止'); const P0 = P; if (GS.L[0] && !GS.L[0].ai) GS.L = [];
+  for (; ;) {
+    const pk = keyName(genKey({}).key), pr = dlg(`<h3>文字產生和弦與旋律</h3><div class="xb kd gnd"><div class="gnm" role="group" aria-label="產生方式"><button type="button" data-gm="dev">在這台裝置產生</button><button type="button" data-gm="ai">用自己的 AI</button></div>
+    <label class="gnt"><span>想要什麼感覺？可以寫心情、風格、樂器和演奏方式。</span><textarea id="gnT" rows="2" maxlength="1000" placeholder="例如：${GNEX[0]}">${esc(GS.text)}</textarea></label><div class="gne">${GNEX.map(x => `<button type="button" data-gx="${x}">${x}</button>`).join('')}</div>
+    <div class="cre"><label>內容<select id="gnW">${opt([['both', '和弦與旋律'], ['ch', '只要和弦'], ['me', '只要旋律']], GS.what)}</select></label><label>調性<select id="gnK"><option value="">自動</option>${['major', 'minor'].map(t => `<optgroup label="${SCALES[t][0]}">${NOTE.map((n, i) => `<option value="${i}.${t}" ${GS.key === i + '.' + t ? 'selected' : ''}>${keyName({ root: i, type: t })}</option>`).join('')}</optgroup>`).join('')}</select></label><label>小節數<input type="number" id="gnB" min="1" max="${GAI.bars}" placeholder="自動" value="${GS.bars}"></label></div>
+    <p>沒有指定時，用專案的 <span>${pk}</span>、速度與拍號。專案設定不會改變。</p>
+    <div data-gp="dev"><p>依樂理規則在這台裝置上產生，沒有使用 AI 模型，您寫的描述也不會傳出去。</p><button type="button" class="on gng" id="gnR">產生</button></div>
+    <div data-gp="ai"><p>織音會準備一段提示。請貼到您自己使用的 AI 服務，再把回覆貼回來。織音不會連到那個服務，費用與隱私依該服務的規定。</p><div class="gna"><button type="button" class="on" id="gnC">複製提示</button></div><textarea id="gnO" rows="3" readonly aria-label="要複製的提示" translate="no" data-notx></textarea><label class="gnt"><span>貼上 AI 的回覆</span><textarea id="gnP" rows="3" spellcheck="false" data-notx>${esc(GS.paste)}</textarea></label><div class="gna"><button type="button" id="gnI">讀取</button></div><p class="bad" id="gnE" role="alert" hidden></p></div>
+    <div id="gnN" role="status"></div><div id="gnL" class="gnl"></div></div><div class="row"><button type="button" data-a="dclose">取消</button><button class="on" value="ok">放進專案…</button></div>`);
+    const fm = $('#dlg form'), prom = () => { const m = readMood(GS.text), k = genKey(m), n = genN(m), q = genB(genAt(), n)[0]; $('#gnO').value = aiPrompt({ text: GS.text, key: `${NOTE[k.key.root].replace('♯', '#')} ${{ major: 'major', minor: 'minor', dorian: 'dorian', mixo: 'mixolydian', harm: 'harmonic minor' }[k.key.type]}`, bars: n, sig: q, bpm: +bpmAt(P, genAt()).toFixed(2), what: GS.what, pl: planPlay(m.play, GS.what, true) }); }, mode = v => { GS.mode = v; fm.querySelectorAll('[data-gm]').forEach(b => { b.classList.toggle('on', b.dataset.gm === v); b.setAttribute('aria-pressed', b.dataset.gm === v); }); fm.querySelectorAll('[data-gp]').forEach(b => b.hidden = b.dataset.gp !== v); if (GS.L[0] && !!GS.L[0].ai !== (v === 'ai')) { pvStop(); GS.L = []; } prom(); genList(); };
+    mode(GS.mode); const run = () => { pvStop(); genRun(); genList(); const W = $('.gnd').getBoundingClientRect(), G = $('.gn').getBoundingClientRect(); if (G.bottom > W.bottom) $('.gnd').scrollTop += Math.min(G.bottom - W.bottom + 4, $('#gnR').getBoundingClientRect().top - W.top - 4); };
+    fm.addEventListener('input', e => { const t = e.target; if (t.id === 'gnT') GS.text = t.value; else if (t.id === 'gnB') GS.bars = t.value; else if (t.id === 'gnP') GS.paste = t.value.slice(0, GAI.text + 1); else if (t.id === 'gnW') GS.what = t.value; else if (t.id === 'gnK') GS.key = t.value; else if (t.name === 'gs') { GS.sel = +t.value; fm.querySelectorAll('.gn').forEach((b, i) => b.classList.toggle('on', i === GS.sel)); return; } else return; prom(); });
+    fm.addEventListener('click', async e => {
+      const b = e.target.closest('button'); if (!b) return; if (b.dataset.gm) return mode(b.dataset.gm); if (b.dataset.gx) { GS.text = $('#gnT').value = tx(b.dataset.gx); prom(); if (GS.mode === 'dev') run(); return; } if (b.id === 'gnR') return run(); if (b.dataset.gv) return genPv(GS.L[b.dataset.gv], b);
+      if (b.id === 'gnC') { const T = $('#gnO'); T.select(); let ok = false; try { await navigator.clipboard.writeText(T.value); ok = true; } catch { ok = document.execCommand('copy'); } b.textContent = ok ? '已複製' : '請手動複製'; setTimeout(() => { if (b.isConnected) b.textContent = '複製提示'; }, 2000); }
+      if (b.id === 'gnI') { const E = $('#gnE'); pvStop(); try { const B = genB(genAt(), 1)[0], c = aiRead(GS.paste, B); c.pl = planPlay(readMood(GS.text).play, !c.cn.length ? 'me' : !c.mn.length ? 'ch' : 'both', true); GS.L = [c]; GS.sel = 0; GS.B = Array(c.bars).fill(B); GS.bpm = bpmAt(P, genAt()); E.hidden = true; } catch (x) { GS.L = []; E.textContent = (x instanceof GenErr ? x.message : '無法讀取這段內容') + '。'; E.hidden = false; } genList(); (E.hidden ? $('#gnL') : E).scrollIntoView({ block: 'nearest' }); }
+    });
+    /* 在描述裡按 Enter 直接產生；輸入法選字的 Enter 不算 */
+    $('#gnT').addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && GS.mode === 'dev') { e.preventDefault(); run(); } });
+    const r = await pr; pvStop(); if (!r || P !== P0 && !P.tracks.length) return; const c = GS.L[GS.sel]; if (!c) return; if (await genPut(c)) return;
+  }
+}
+/* 放進專案前先問位置。全部在同一次編輯裡完成，按一次復原就會全部移除 */
+async function genPut(c) {
+  const PS = genPs(c), one = PS.length === 1, cur = trk(U.tr), ok = one && cur?.type === 'midi' && !isDrum(cur), ins = nextBar(P, U.ins), end = nextBar(P, P.tracks.some(t => t.arr.length) ? songEnd() : 0), arr = U.view === 'arr', n = t => barAt(P, t + EPS).n + 1, where = [[`a${ins}`, `編曲，從第 ${n(ins)} 小節開始`], ...(ins > EPS ? [['a0', '編曲，從最前面開始']] : []), ...(end > EPS && Math.abs(end - ins) > EPS ? [[`a${end}`, `編曲，接在最後面（第 ${n(end)} 小節）`]] : []), ['s', `Session，第 ${U.slot + 1} 列的格子`]];
+  const pr = dlg(`<h3>放在哪裡？</h3><div class="xb kd"><label class="kr3"><span>位置</span><select name="w">${opt(where, arr ? `a${ins}` : 's')}</select></label><label class="kr3"><span>音軌</span><select name="t"><option value="new">${one ? '新增一軌' : `新增${PS.length === 3 ? '三' : '兩'}軌：${PS.map(x => x[0]).join('、')}`}</option>${ok ? `<option value="cur">目前的音軌：${esc(tx(cur.name))}</option>` : ''}</select></label>${c.C.length ? `<label class="o" id="gpC"><input type="checkbox" name="c" checked><span>同時放進和弦軌</span></label>` : ''}<p id="gpN" role="status"></p></div><div class="row"><button type="button" data-a="dclose">上一步</button><button class="on" value="ok">放進專案</button></div>`);
+  const fm = $('#dlg form'), get = () => { const d = new FormData(fm), w = d.get('w'), s = w === 's', at = s ? 0 : +w.slice(1); return { s, at, cur: d.get('t') === 'cur', ct: !s && !!d.get('c') }; }, chk = () => {
+    const g = get(), N = []; let bad = false; if (g.cur && c.pl) N.push('這條音軌的音色不會改變，可能和描述的樂器不同。'); if ($('#gpC')) $('#gpC').hidden = g.s; if (g.cur && (g.s ? cur.clips[U.slot] : cur.arr.some(a => a.start < g.at + c.len - EPS && a.start + a.len > g.at + EPS))) { bad = true; N.push('這條音軌的這個位置已經有片段，請換位置或改用新的音軌。'); }
+    const k = g.ct ? ctCut(ctL(), g.at, g.at + c.len).length : 0; if (k) N.push(`和弦軌這一段原本的 ${k} 個和弦會被取代。`); if (!g.s) { let t = g.at, df = false; for (const b of GS.B || []) { const q = barAt(P, t + EPS); if (Math.abs(q.e - q.t - b) > EPS) df = true; t = q.e; } if (df) N.push('那裡的拍號和產生時不同，小節線會對不齊。'); }
+    $('#gpN').innerHTML = N.map(x => `<span>${x}</span>`).join(' '); fm.querySelector('.row .on').disabled = bad; };
+  fm.addEventListener('change', chk); chk(); if (!await pr) return false; const g = get();
+  edit(() => {
+    let L = []; for (const [k, N, p] of PS) { const t = g.cur ? cur : addTrack('midi', k, genSnd(p)), q = { id: uid(), name: k, len: c.len, notes: N.map(n => ({ ...n, id: uid() })), ...(k === '和弦' && c.C.length ? { chs: ctChs(c.C) } : {}) }; if (g.s) t.clips[U.slot] = q; else { const a = { id: uid(), start: g.at, len: c.len, off: 0, clip: q }; placeClip(t, a); L.push([t, a]); } U.tr = t.id; }
+    U.ac.clear(); U.ns.clear(); if (g.s) U.ref = { k: 's', tr: U.tr, slot: U.slot }; else { const [t, a] = L[L.length - 1]; U.ref = { k: 'a', tr: t.id, id: a.id }; U.ac = new Set(L.map(x => x[1].id)); U.tr = t.id; }
+    if (g.ct) { const k = ctNew(); k.on = true; ctPut(k.L, c.C.map(({ s, d, r, q, v }) => ({ id: uid(), s: s + g.at, d, r, q, v: v || 0 }))); U.cts.clear(); }
+  });
+  if (U.view !== (g.s ? 'session' : 'arr')) A.view({ dataset: { v: g.s ? 'session' : 'arr' } }); if (!g.s) goSee(g.at); $(`#heads .hd[data-t="${U.tr}"]`)?.scrollIntoView({ block: 'nearest' }); fitRoll(); rDetail(); toast('已放進專案，按一次復原就能全部移除', 5000); return true;
+}
+
 let clipbd; function clipMenu(x, y, r) {
   const t = trk(r.tr), c = clipOf(r); if (!c) return menu(x, y, [...(t.type === 'midi' ? [['新增 MIDI 片段', () => mkSlot(t, r.slot)]] : [['匯入音檔…', () => { fileAt = { tr: r.tr, slot: r.slot }; $('#fileIn').click(); }]]), ...(clipbd && !!clipbd.sample === (t.type === 'audio') ? [['貼上', paste]] : [])]);
   menu(x, y, [['重新命名', async () => { const n = await ask('片段名稱', c.name); if (n) edit(() => c.name = n); }], { colors: k => edit(() => c.color = k) }, '-', ...(c.sample ? [['轉成 MIDI…', () => toMidi(r)], ['辨識和弦…', () => toChords(r)]] : []), ['拷貝', () => { if (r.k === 'a' && copyA()) return; clipbd = structuredClone(c); lastBd = 'c'; toast('已拷貝片段'); }], ['就地複製', dupl], ...(r.k === 's' ? [['放進編曲（插入點）', () => { edit(() => placeClip(t, { id: uid(), start: U.ins, len: c.len, off: 0, clip: structuredClone(c) })); toast(`已放到編曲第 ${barN(U.ins)} 小節`); }]] : [['在播放位置分割', split], ['淡入', () => fadeQ('fi')], ['淡出', () => fadeQ('fo')], '-', ['結合', edJoin], ['倒轉', edFlip], ['重複…', edRepeat], ['轉成音訊…', edBounce], ['更多編輯…', () => edMenu(x, y)], '-', ['拷貝到 Session', () => edit(() => { t.clips[firstFree(t)] = structuredClone(c); toast('已放到 Session'); })]]), '-', ['刪除', del]]);
@@ -1290,7 +1450,7 @@ function pickAuto(el, t, n, A = t.auto, cb = k => showAuto(t, k, n)) {
   m.onclick = e => { const k = e.target.closest('[data-ak]')?.dataset.ak; if (!k) return; e.stopPropagation(); closeMenu(); cb(k); }; if (!kvTouch) q.focus();
 }
 function showAuto(t, k, n = -1) { const L = aoOf(t); if (!L.includes(k)) { if (n >= 0) L[n] = k; else L.push(k); } U.ao[t.id] = L; rArr(); }
-const paste = () => { if (U.view === 'arr' && arrBd && lastBd !== 'c') return pasteA(); if (!clipbd) return toast('還沒有拷貝任何片段'); const t = trk(U.tr); if (!t || !!clipbd.sample !== (t.type === 'audio')) return toast('請選取相同類型的音軌'); edit(() => { const c = { ...structuredClone(clipbd), id: uid() }; if (U.view === 'arr') { const a = { id: uid(), start: U.ins, len: c.len, off: 0, clip: c }; placeClip(t, a); pickArr(t, a.id); } else { t.clips[U.slot] = c; U.ref = { k: 's', tr: t.id, slot: U.slot }; } }); };
+const paste = () => { if (U.view === 'arr' && lastBd === 'h') return ctPaste(nextBar(P, U.ins)); if (U.view === 'arr' && arrBd && lastBd !== 'c') return pasteA(); if (!clipbd) return toast('還沒有拷貝任何片段'); const t = trk(U.tr); if (!t || !!clipbd.sample !== (t.type === 'audio')) return toast('請選取相同類型的音軌'); edit(() => { const c = { ...structuredClone(clipbd), id: uid() }; if (U.view === 'arr') { const a = { id: uid(), start: U.ins, len: c.len, off: 0, clip: c }; placeClip(t, a); pickArr(t, a.id); } else { t.clips[U.slot] = c; U.ref = { k: 's', tr: t.id, slot: U.slot }; } }); };
 const mkSlot = (t, i) => edit(() => { t.clips[i] = newClip(t); U.tr = t.id; U.slot = i; U.ref = { k: 's', tr: t.id, slot: i }; U.det = 'clip'; U.min = false; fitRoll(); });
 function del() {
   if (caPt()) return caDel();
@@ -1321,7 +1481,7 @@ let edBusy = false; async function edRun(S, f) {
   try { await loadSamples(); const lost = S.find(([, a]) => a.clip.sample && !SAMPLES.get(a.clip.sample)?.buf); if (lost) return toast('找不到這個片段的音檔'); const r = await f((i, n) => q => toast(`正在處理音訊 ${Math.round((i + q) / n * 100)}%`, 60000)); if (sig() !== k) return toast('片段已變更，請再試一次'); return r; }
   catch (e) { toast('處理失敗：' + (e?.message || e)); } finally { edBusy = false; if (/^(正在處理音訊|Processing audio)/.test($('#toast').textContent)) $('#toast').classList.remove('on'); }
 }
-async function edSave(name, r) { const id = uid(); SAMPLES.set(id, { name, bytes: r.bytes, buf: r.buf }); if (await db('samples', 'readwrite', s => s.put({ name, bytes: r.bytes }, id)) == null) toast('瀏覽器無法保存音檔，請匯出專案檔備份', 5000); return id; }
+async function edSave(name, r) { const id = uid(); SAMPLES.set(id, { name, bytes: r.bytes, buf: r.buf }); await putS(id, { name, bytes: r.bytes }); return id; }
 const edClip = (c, id, r) => ({ id: uid(), name: c.name, ...(c.color ? { color: c.color } : {}), len: r.len, sample: id, sb: r.len, warp: 'beats', tr: 0, gain: +r.gain.toFixed(2) });
 const dryT = t => ({ ...t, fx: [], mfx: [], auto: {} });
 
@@ -1503,7 +1663,7 @@ async function doExport() {
   const show = e => { const own = { xA: 'bars', xZ: 'bars', xS: 'scene' }[e?.target.id]; if (own) fm.querySelector(`[name=r][value=${own}]`).checked = true; const j = fm.querySelector('[name=f]:checked').value === 'json', x = !j && pick(), s = x ? Math.round(x.sc == null ? secAt(x.Q, x.b) - secAt(x.Q, x.a) : (x.b - x.a) * 60 / P.bpm) : 0; const f1 = fm.querySelector('[name=f]:checked').value, st = f1 === 'stem', fv = st ? $('#xqF').value : f1, sn = st && x ? stemT(x).length : 0, V = k => +fm.querySelector(`[name=${k}]`).value, mb = (st ? sn : 1) * (fv === 'mp3' ? V('kbps') * 125 * (s + 2.5) : fv === 'wav' ? V('srw') * V('bits') / 4 * (s + 2.5) : 0); fm.dataset.aq = /^(mp3|wav)$/.test(fv) ? fv : ''; if (st) $('#xTn').textContent = sn ? `會匯出 ${sn} 軌${mb > 3e8 && fv === 'wav' ? '。檔案很大，手機建議改用 MP3' : ''}` : '這個範圍沒有可以匯出的音軌'; $('#xU').disabled = !pick(); $('#xL').textContent = x ? `長度約 ${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}${mb ? `，約 ${(mb / 1048576).toFixed(1)} MB` : ''}` : ''; fm.querySelector('.row .on').disabled = !j && !x || st && !sn; };
   fm.addEventListener('input', show); fm.addEventListener('focusin', e => /^x[AZS]$/.test(e.target.id) && show(e)); show();
   const r = await pr; if (!r) return; const f = r.f.get('f'), name = tx(P.name).replace(/[\\/:*?"<>|]/g, '_'); for (const k in xq) if (k === 'sx') xq.sx = !!r.f.get('sx'); else if (k === 'sf') xq.sf = r.f.get('sf') || xq.sf; else xq[k] = +r.f.get(k) || xq[k]; ls.set('exq', JSON.stringify(xq)); if (r.v === 'lufs') { const R = pick(); return R && doLoud(R); } ls.set('exf', f);
-  if (f === 'json') { return saveFile(name + (window.claude?.use ? '.json' : '.loomtone'), await packP(P)); }
+  if (f === 'json') { await loadSamples(); const n = lostN(), o = await saveFile(name + (window.claude?.use ? '.json' : '.loomtone'), await packP(P)); if (n) toast(`有 ${n} 段錄音或音檔找不到聲音，沒有包進專案檔`, 7000); return o; }
   const R = pick(); if (!R) return; const { a, b, sc, Q } = R;
   if (f === 'stem') return doStems(R, { f: xq.sf, fx: xq.sx, xq, name });
   if (f === 'mid') { const m = renderMidi(Q, a, b, sc); return m ? saveFile(name + '.mid', m) : toast('這個範圍沒有 MIDI 音符'); }
@@ -1519,7 +1679,19 @@ async function doExport() {
 /* 記住剛開啟或剛儲存時的樣子，沒有改過就不用問要不要儲存 */
 const mark = () => { const s = JSON.stringify(P); let h = 5381; for (let i = 0; i < s.length; i++) h = h * 33 + s.charCodeAt(i) | 0; return s.length + '.' + h; }, setClean = () => ls.set('clean', mark());
 const DEMOS = [['night', '午夜環島', '電子舞曲，每分鐘 118 拍，D 小調'], ['rock', '黎明前的月台', '日式搖滾，每分鐘 184 拍，D 大調'], ['symph', '群山與長風', '交響樂，每分鐘 72 到 134 拍，C 小調轉 C 大調'], ['ballad', '雨停以後', '抒情慢歌，每分鐘 72 拍，F 大調']], DEMOF = { rock: rockProject, symph: symphonyProject, ballad: balladProject };
-const leave = async () => { if (ls.get('clean') === mark()) return true; const r = await dlg(`<h3>要先儲存目前的專案嗎？</h3><p>「${esc(tx(P.name))}」有還沒儲存的變更，開啟別的專案後會被取代。</p><div class="row"><button type="button" data-a="dclose">取消</button><button value="no">不儲存</button><button class="on" value="save">儲存後繼續</button></div>`); return !!r && (r.v !== 'save' || !!await A.saveas()); };
+/* 目前內容裡，還沒有存進專案的錄音與音檔 */
+async function unsaved() {
+  let S = new Set(); try { const k = ls.get('pkey'), j = k && await db('projects', 'readonly', s => s.get(k)); if (j) S = usedSamples(JSON.parse(j)); } catch { } const O = new Map();
+  for (const t of P.tracks) for (const c of [...t.clips, ...t.arr.map(a => a.clip), ...(t.takes || []).map(k => k.clip)]) if (c?.sample && !isBuilt(c.sample) && !S.has(c.sample) && !O.has(c.sample)) O.set(c.sample, { t: t.name, n: c.name, s: SAMPLES.get(c.sample)?.buf?.duration || 0 }); return [...O.values()];
+}
+const uRow = L => L.length ? `<p>還沒有儲存的錄音與音檔：</p><ul class="uls" data-notx>${L.slice(0, 5).map(x => `<li><span>${esc(tx(x.t))}${x.n && x.n !== x.t ? `：${esc(tx(x.n))}` : ''}</span><small>${Math.floor(x.s / 60)}:${String(Math.round(x.s % 60)).padStart(2, '0')}</small></li>`).join('')}</ul>${L.length > 5 ? `<p>另外還有 ${L.length - 5} 段</p>` : ''}` : '';
+/* 沒有儲存的內容先留一份，之後可以救回。留不下來就再確認一次 */
+const stash = async () => { await flush(true); if (await Keep.stash({ name: P.name, key: ls.get('pkey') || '', p: JSON.stringify(P), n: (await unsaved()).length })) { lsProj(); return true; } return sure('沒有辦法留下備份', '這台裝置的空間不足。繼續之後，還沒有儲存的內容會不見。', '仍然繼續'); };
+const leave = async () => {
+  if (recOn()) eng.stop(); if (ls.get('clean') === mark()) return true;
+  const r = await dlg(`<h3>要先儲存目前的專案嗎？</h3><p>「${esc(tx(P.name))}」有還沒儲存的變更，開啟別的專案後會被取代。</p>${uRow(await unsaved())}<p>選「不儲存」時，目前的內容會先留在「可以救回的版本」。</p><div class="row"><button type="button" data-a="dclose">取消</button><button value="no">不儲存</button><button class="on" value="save">儲存後繼續</button></div>`);
+  return !!r && (r.v === 'save' ? !!await A.saveas() : await stash());
+};
 /* 首頁與編曲頁：網址 #studio 是編曲頁，其他是首頁，瀏覽器的上一頁也能切換 */
 const go = h => { const v = h ? '#home' : '#studio'; if (location.hash === v) showHome(h); else { location.hash = v; showHome(h); } };
 /* 開始編曲的過場：編曲頁先在底下畫好，首頁再從中間分開滑出。過場中就能操作編曲頁 */
@@ -1553,27 +1725,39 @@ const tourApi = { clr() { if (this.q) { this.q = 0; tourQ(''); } }, shut() { if 
   if (o.cat || o.q) { if (!U.br) { A.br(); this.b = 1; } if (o.cat) { A.cat({ dataset: { v: o.cat } }); $('#list').scrollTop = 0; } else { this.q = 1; tourQ(tx(o.q), o.q); } } if (o.auto && t && !aoOf(t).length) A.autot({ dataset: { t: t.id } }); if (o.kb && !U.kb) A.kb(); if (o.det) { U.min = false; A.det({ dataset: { v: o.det } }); }
 } };
 function rHome() {
-  if (DAPP) return Start.draw(SH);   // Windows 與 Android 的首頁在 start.js
+  if (DAPP) return Start.draw(SH);   // 軟體版與加到主畫面的首頁在 start.js
   const b = $('#home .hl'), y = $('#home').scrollTop; Foot.home(); if (!Weave.el) { Weave.mount($('#home .art')); $('#home .art').insertAdjacentHTML('beforeend', Ori.html('idle', 'onweb nap tap')); Weave.run(true); }
   b.innerHTML = `<div class="ht">${LOGO}<h1>${!/^(zh|hans)$/.test(LANG) ? 'Loomtone' : '織音<span>Loomtone</span>'}</h1></div><p class="lead">把節奏、旋律和錄音，一軌一軌織成一首歌。</p>
   <div><div class="gor"><button class="go" data-a="enter"><span>開始編曲</span>${ic('play')}</button>${INAPP ? '' : `<button class="gdl" data-a="dlp"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2v8M4.5 7 8 10.5 11.5 7M2.5 13.5h11"/></svg><span>下載軟體與 App</span></button>`}</div><label class="pl" for="hname">目前專案<input id="hname" class="pn" type="text" maxlength="80" value="${esc(tx(P.name))}" autocomplete="off" spellcheck="false" aria-label="專案名稱"></label><div class="acts"><button data-a="newp">新增空白專案</button><button data-a="openf">開啟舊檔…</button><button data-a="demo" aria-haspopup="dialog">開啟示範曲…</button></div></div>
-  <div><h2>已存的專案</h2>${homeP.length ? `<ul>${homeP.map(([n, p]) => `<li><button data-a="popen" data-n="${esc(n)}">${homeMini(p)}<b>${esc(n)}</b><small>${p.tracks.length} 軌，${+p.bpm} BPM</small></button><button data-a="pren" data-n="${esc(n)}" aria-label="重新命名 ${esc(n)}">改名</button></li>`).join('')}</ul>` : '<p class="none">這個瀏覽器還沒有存過專案。在編曲頁上方的「專案」可以儲存。</p>'}</div>
+  <div><h2>已存的專案</h2>${homeP.length ? `<ul>${homeP.map(([n, p]) => `<li><button data-a="popen" data-n="${esc(n)}">${homeMini(p)}<b>${esc(n)}</b><small>${p.tracks.length} 軌，${+p.bpm} BPM</small></button><button data-a="pren" data-n="${esc(n)}" aria-label="重新命名 ${esc(n)}">改名</button></li>`).join('')}</ul>` : '<p class="none">這個瀏覽器還沒有存過專案。在編曲頁上方的「專案」可以儲存。</p>'}${verH('h2')}${iosH()}</div>
   ${window.CLOUD?.home() || ''}${window.DESK?.home?.() || ''}
   <div class="dl nb"><h2>新手操作教學</h2><p>跟著 ${TOUR.length} 個步驟，在編曲頁實際操作一次。您在過程中的編輯會留在目前的專案，建議先開啟示範曲來練習。</p><button data-a="tour">開始教學</button>${fold('tut', '先看文字說明', `<ol>${TOUR.map(x => `<li><b>${x.t}</b><span>${x.b}</span></li>`).join('')}</ol>`)}</div>
   ${advHome(advK, advO)}`; $('#home').scrollTop = y;
 }
 const openP = async (p, key = '') => { ls.set('pkey', key); p.tracks.forEach(markNamed); eng.stop(); eng.backToArr(); undo = []; redo = []; U.ref = null; U.ac.clear(); if (isPh()) { U.br = false; U.min = true; } U.tr = p.tracks[0].id; U.slot = 0; U.ins = 0; eng.sp = 0; U.ax = 0; U.ao = {}; setP(p); go(false); if (p.tracks.some(t => t.arr?.length) && U.view !== 'arr') A.view({ dataset: { v: 'arr' } }); await loadSamples(); fitArr(); setClean(); };
-const openProj = async n => { const p = await db('projects', 'readonly', s => s.get(n)); if (p && await leave()) await openP(JSON.parse(p), n); };
+/* 先處理目前的內容，再讀要開啟的專案；順序反過來的話，剛存好的內容會被舊的蓋掉 */
+const openProj = async n => {
+  if (n === ls.get('pkey')) {
+    if (recOn()) eng.stop();
+    if (ls.get('clean') !== mark()) {
+      const a = +ls.get('lastat') || 0, b = atAll()[n] || 0, w = t => t ? `<small data-notx>${Start.when(t)}</small>` : '', r = await dlg(`<h3>要接續上次的內容嗎？</h3><p>「${esc(tx(n))}」上次編輯到一半，還沒有儲存。</p>${uRow(await unsaved())}<div class="mdo"><button class="on" value="cur" autofocus><b>接續上次的內容</b>${w(a)}</button><button value="old"><b>開啟存檔的版本</b>${w(b)}</button></div><p>開啟存檔的版本時，還沒有儲存的內容會先留在「可以救回的版本」。</p><div class="row"><button type="button" data-a="dclose">取消</button></div>`);
+      if (!r) return; if (r.v === 'cur') { go(false); await loadSamples(); return; } if (!await stash()) return;
+    }
+  } else if (!await leave()) return;
+  const p = await db('projects', 'readonly', s => s.get(n)); if (p) await openP(JSON.parse(p), n); else { toast('讀不到這個專案，請再試一次'); lsProj(); }
+};
 /* 每個專案最近編輯的時間。專案內容的格式不變，舊專案沒有記錄 */
 const atAll = () => { try { return JSON.parse(ls.get('ats')) || {}; } catch { return {}; } }, atSet = (n, v = Date.now()) => { const a = atAll(); if (v) a[n] = v; else delete a[n]; ls.set('ats', JSON.stringify(a)); };
 const freeN = async n => { const K = new Set(await db('projects', 'readonly', s => s.getAllKeys()) || []); if (!K.has(n)) return n; for (let i = 2; ; i++) if (!K.has(`${n} ${i}`)) return `${n} ${i}`; };
 /* 改名：內容裡的名稱與正在編輯的專案一起改 */
 async function renP(o, n) { if (await db('projects', 'readonly', s => s.get(n))) return toast(`已經有「${n}」，請換一個名稱`); const p = JSON.parse(await db('projects', 'readonly', s => s.get(o))); p.name = n; if (await db('projects', 'readwrite', s => s.put(JSON.stringify(p), n)) == null) return toast('瀏覽器不允許保存，請改用匯出專案檔'); await db('projects', 'readwrite', s => s.delete(o)); atSet(n, atAll()[o] || 0); atSet(o, 0); if (ls.get('pkey') === o) { const c = ls.get('clean') === mark(); ls.set('pkey', n); if (P.name === o) P.name = n; if (c) setClean(); flush(); renderAll(); } lsProj(); }
 /* 給軟體版首頁用的資料與動作 */
-const SH = { P: () => P, MO, midi: () => midi, list: () => homeP, at: n => Math.max(atAll()[n] || 0, ls.get('pkey') === n && !P.demo ? +ls.get('lastat') || 0 : 0), lastAt: () => +ls.get('lastat') || 0, home: () => U.home && !Get.on, demos: DEMOS, demo: k => (DEMOF[k] || demoProject)(), adv: () => advHome(advK, advO), ren: renP };
+const SH = { P: () => P, MO, midi: () => midi, list: () => homeP, at: n => Math.max(atAll()[n] || 0, ls.get('pkey') === n && !P.demo ? +ls.get('lastat') || 0 : 0), lastAt: () => +ls.get('lastat') || 0, home: () => U.home && !Get.on, demos: DEMOS, demo: k => (DEMOF[k] || demoProject)(), adv: () => advHome(advK, advO), ren: renP, vers: () => verH('h2') + iosH() };
 /* 以名稱 n 存進瀏覽器；會蓋掉別的同名專案時先問 */
 async function storeP(n) { if (n !== ls.get('pkey') && await db('projects', 'readonly', s => s.get(n)) && !await sure(`取代「${n}」？`, '已經有同名的專案，儲存後會取代它。', '取代')) return; P.name = n; ls.set('pkey', n); for (const x of $$('.pn')) x.value = tx(n); if (await db('projects', 'readwrite', s => s.put(JSON.stringify(P), n)) == null) return toast('瀏覽器不允許保存，請改用匯出專案檔'); flush(); setClean(); atSet(n); toast(`已儲存「${n}」`); lsProj(); return true; }
-const lsProj = async () => { projs = await db('projects', 'readonly', s => s.getAllKeys()) || []; rProj(); if (U.home) { const L = []; for (const n of projs) try { const p = JSON.parse(await db('projects', 'readonly', s => s.get(n))); if (p?.tracks?.length) L.push([n, p]); } catch { } homeP = L; if (U.home) rHome(); } };
+/* 可以救回的版本：專案面板與首頁共用 */
+let vers = []; const verH = h => vers.length ? `<${h}>可以救回的版本</${h}><p>沒有儲存就離開的內容會留在這裡，最多 ${Keep.MAX} 個。</p><ul class="ppl vers">${vers.map(v => `<li><button data-a="vopen" data-n="${v.at}"><b data-notx>${esc(tx(v.name))}</b><small data-notx>${Start.when(v.at)}${v.n ? tx('，') + tx(`${v.n} 段錄音或音檔`) : ''}</small></button><button data-a="vdel" data-n="${v.at}" aria-label="刪除可以救回的版本 ${esc(tx(v.name))}">刪除</button></li>`).join('')}</ul>` : '';
+const lsProj = async () => { vers = (await Keep.vers()).map(({ p, ...v }) => v); projs = await db('projects', 'readonly', s => s.getAllKeys()) || []; rProj(); if (U.home) { const L = []; for (const n of projs) try { const p = JSON.parse(await db('projects', 'readonly', s => s.get(n))); if (p?.tracks?.length) L.push([n, p]); } catch { } homeP = L; if (U.home) rHome(); } };
 /* 專案檔現在用 .loomtone，才能有自己的圖示；舊的 .json 照樣能開 */
 const isProj = n => /\.(loomtone|json)$/i.test(n);
 /* 匯入 MIDI 檔：先讀完、確認沒問題，再問要放哪裡，所以讀取失敗不會動到目前的專案 */
@@ -1591,7 +1775,7 @@ async function openMidi(f, at = {}) {
 let fileAt = {}; async function openFiles(fs, at = {}) {
   for (const f of fs) {
     if (isMid(f.name) || /midi/.test(f.type)) { await openMidi(f, at); continue; }
-    if (isProj(f.name)) { try { const j = JSON.parse(await f.text()); if (j.app !== 'webdaw' || !j.project?.tracks?.length) throw 0; if (!await leave()) continue; for (const id in j.samples) { const s = j.samples[id], bytes = Uint8Array.from(atob(s.b64), c => c.charCodeAt(0)).buffer; SAMPLES.set(id, { name: s.name, bytes, buf: await ctx.decodeAudioData(bytes.slice(0)) }); await db('samples', 'readwrite', o => o.put({ name: s.name, bytes }, id)); } await openP(j.project); toast('已開啟專案'); } catch { toast('這不是本工作站的專案檔'); } continue; }
+    if (isProj(f.name)) { try { const j = JSON.parse(await f.text()); if (j.app !== 'webdaw' || !j.project?.tracks?.length) throw 0; if (!await leave()) continue; for (const id in j.samples) { const s = j.samples[id], bytes = Uint8Array.from(atob(s.b64), c => c.charCodeAt(0)).buffer; SAMPLES.set(id, { name: s.name, bytes, buf: await ctx.decodeAudioData(bytes.slice(0)) }); LOST.delete(id); await putS(id, { name: s.name, bytes }); } await openP(j.project); toast('已開啟專案'); } catch { toast('這不是本工作站的專案檔'); } continue; }
     const c = await importAudio(f); if (c) { await loadItem({ kind: 'audio', id: c.sample, n: c.name, beats: c.sb, clip: c }, { ...at }); if (at.pad != null) at.pad = Math.min(15, at.pad + 1); rBrowser(); }
   }
 }
@@ -1625,13 +1809,17 @@ const A = {
   async stcopy(e) { const o = e.dataset.n; Start.menu = ''; const j = await db('projects', 'readonly', s => s.get(o)); if (!j) return lsProj(); const p = JSON.parse(j); p.name = await freeN(`${tx(o)} ${tx('副本')}`); if (await db('projects', 'readwrite', s => s.put(JSON.stringify(p), p.name)) == null) return toast('瀏覽器不允許保存，請改用匯出專案檔'); atSet(p.name, atAll()[o] || 0); await lsProj(); toast(`已複製「${tx(o)}」`); },
   /* 刪除後還能復原：先留著內容，按復原就原樣放回去 */
   async stdel(e) { const n = e.dataset.n; Start.menu = ''; const j = await db('projects', 'readonly', s => s.get(n)), t = atAll()[n]; if (!j) return lsProj(); await db('projects', 'readwrite', s => s.delete(n)); atSet(n, 0); homeP = homeP.filter(x => x[0] !== n); Start.say(tx(`已刪除「${tx(n)}」`), async () => { const m = await db('projects', 'readonly', s => s.get(n)) ? await freeN(n) : n, q = JSON.parse(j); if (m !== n) q.name = m; await db('projects', 'readwrite', s => s.put(m === n ? j : JSON.stringify(q), m)); if (t) atSet(m, t); await lsProj(); }); },
-  async stundo() { const f = Start.undo?.f; Start.undo = null; clearTimeout(Start.tm); if (f) await f(); rHome(); }, stupd() { DESK.check?.(); },
+  async stundo() { const f = Start.undo?.f; Start.undo = null; clearTimeout(Start.tm); if (f) await f(); rHome(); }, stupd() { window.DESK?.check?.(); },
   async saveas() { const n = await ask('專案名稱', P.name); return n ? storeP(n) : undefined; }, psave() { return storeP(tx(P.name)); },
   async newp() { closeProj(); if (!await leave()) return; const p = emptyProject(), n = await ask('專案名稱', p.name); if (!n) return; p.name = n; openP(p); }, async demo(e) {
     closeProj(); let v = e?.dataset?.v; if (!v) { const r = await dlg(`<h3>選擇示範曲</h3><div class="dmo">${DEMOS.map(([k, n, m]) => `<button value="${k}"><b>${n}</b><small>${m}</small></button>`).join('')}</div><div class="row"><button type="button" data-a="dclose">取消</button></div>`); if (!r) return; v = r.v; }
     if (await leave()) openP((DEMOF[v] || demoProject)()); },
   tour() { go(false); Tour.start(tourApi); }, advc(e) { advK = +e.dataset.n; ls.set('advc', advK); rHome(); $(`#adv [data-a=advc][data-n="${advK}"]`).focus({ preventScroll: true }); }, advgo(e) { go(false); Tour.start(tourApi, advSteps(advK, +e.dataset.n)); },
   proj() { if (projEl) return closeProj(); closeMenu(); projEl = document.createElement('div'); projEl.id = 'projP'; projEl.setAttribute('role', 'dialog'); projEl.setAttribute('aria-label', '專案'); document.body.append(projEl); $('#bProj').setAttribute('aria-expanded', 'true'); rProj(); lsProj(); if (!kvTouch) $('#ppn').focus(); }, key() { keyDlg(); }, tomidi() { toMidi(); }, tochord() { toChords(); },
+  async svtry() { for (const [id, r] of [...FAIL]) await putS(id, r); if (autoBad) { lastS = null; await flush(true); } if (FAIL.size || autoBad) return toast('還是存不進去，請先匯出專案檔', 5000); for (const s of [...Keep.left]) await Keep.clear(s); toast('已經存好了'); },
+  svoff() { $('#svB')?.remove(); }, async svexp() { await saveFile(tx(P.name).replace(/[\\/:*?"<>|]/g, '_') + (window.claude?.use ? '.json' : '.loomtone'), await packP(P)); },
+  async vopen(e) { closeProj(); const v = await Keep.ver(+e.dataset.n); if (!v) return lsProj(); if (!await leave()) return; const k = v.key && projs.includes(v.key) ? v.key : ''; await openP(JSON.parse(v.p), k); ls.set('clean', ''); flush(true); toast('已開啟救回的版本，記得按「儲存」', 5000); },
+  async vdel(e) { if (!await sure('刪除這個可以救回的版本？', '這個動作無法復原。', '刪除')) return; await Keep.verDel(+e.dataset.n); lsProj(); },
   home() { go(true); $('#home .go')?.focus(); }, enter() { openStage(); }, popen(e) { closeProj(); openProj(e.dataset.n); },
   async pren(e) { const o = e.dataset.n, n = await ask('專案名稱', o); if (!n || n === o) return; await renP(o, n); }, openf() { closeProj(); const i = document.createElement('input'); i.type = 'file'; if (!matchMedia('(pointer: coarse)').matches) i.accept = '.loomtone,.json,.mid,.midi,application/json,audio/midi'; i.onchange = () => openFiles([...i.files]); i.click(); },
   dlp() { location.hash = '#download'; showHome(true); $('#get h1').focus(); }, dlx() { go(true); $('#home [data-a=dlp]')?.focus(); },
@@ -1656,7 +1844,7 @@ const A = {
   async arm(e, ev) { const t = trk(e.dataset.t); if (P.tracks.some(x => RT(x.id).rec || RT(x.id).aa)) return toast('錄音中，請先停止'); if (t.type === 'audio' && (!t.arm || !mic.on)) { if (!await micOpen()) return; if (t.arm) { micSync(); return renderAll(); } } const was = audioArm(); edit(() => { const v = !t.arm; if (!ev.ctrlKey && !ev.metaKey) P.tracks.forEach(x => x.arm = false); t.arm = v; for (const x of was) if (!x.arm) MON.delete(x.id); if (v && t.type === 'audio' && MO.mon) MON.add(t.id); if (v && t.type === 'midi' && U.tr !== t.id) { U.tr = t.id; U.ref = null; U.ns.clear(); } }, () => { rSession(); rArr(); rDetail(); rKeys(); }); micSync(); },
   slot(e, ev) { const t = trk(e.dataset.t), i = +e.dataset.s; if (ev?.shiftKey) { if (t.clips[i]) ssToggle(t, i); return; } if (twice(ev) && !t.clips[i]) return t.type === 'midi' ? mkSlot(t, i) : toast('可拖入音檔，或按預備錄音後用麥克風錄製'); if (twice(ev) && pvTouch) U.min = false; selSlot(t, i, true); },
   async launch(e, ev) { const s = e.closest('.slot'); if (ev?.shiftKey && s.matches('.has')) return A.slot(s, ev); const t = trk(s.dataset.t), i = +s.dataset.s, r = RT(t.id); await ctx.resume(); if (t.clips[i] && eng.playing && eng.listen !== 'arr' && !r.rec && r.cur?.slot === i) { if (U.view === 'session') selSlot(t, i, U.det === 'clip'); return eng.endLoop(t.id); } if (t.clips[i]) hintArr(); else if (t.arm && eng.listen === 'arr') setListen('mix'); if (r.rec) { return eng.launch(t.id, r.rec.slot, r.rec.slot === i ? { fin: true } : {}); } if (t.clips[i]) { if (U.view === 'session') selSlot(t, i, U.det === 'clip'); if (!eng.playing) { r.q = { slot: i, at: 0 }; play(); } else eng.launch(t.id, i); } else if (t.arm) { const au = t.type === 'audio'; if (au && !await micOpen()) return; snap(); document.activeElement?.blur?.(); if (!U.kb && !au) A.kb(); if (!eng.playing) { r.q = { slot: i, at: 0, rec: true }; play(bars()); } else eng.launch(t.id, i, { rec: true }); toast('錄完後再按一次格子，就會結束並開始循環'); } else eng.stopTrack(t.id); },
-  scene(e) { U.slot = +e.dataset.s; U.ref = null; rSession(); }, launchsc(e) { U.slot = +e.closest('.slot').dataset.s; launchScene(U.slot); }, stoptr(e) { eng.stopTrack(e.dataset.t); }, stopall() { P.tracks.forEach(t => eng.stopTrack(t.id)); }, addsc() { edit(addScene); }, addmidi() { edit(() => { addTrack('midi'); U.det = 'dev'; }); }, addaudio() { edit(() => addTrack('audio')); }, mixt() { U.mix = !U.mix; rSession(); }, launchgrp(e) { hintArr(); ctx.resume(); const i = +e.dataset.s, M = P.tracks.filter(t => t.grp === e.dataset.t), was = eng.playing; for (const t of M) { const c = t.clips[i], r = RT(t.id); if (!was) r.q = { slot: c ? i : -1, at: eng.sp }; else if (c || r.cur || !r.over) eng.launch(t.id, c ? i : -1); } if (!was) play(); }, stopgrp(e) { P.tracks.forEach(t => t.grp === e.dataset.t && eng.stopTrack(t.id)); }, addmenu(e) { const r = e.getBoundingClientRect(); menu(r.left, r.bottom, [['MIDI 軌', A.addmidi], ['音訊軌', A.addaudio]]); }, fit: fitArr,
+  scene(e) { U.slot = +e.dataset.s; U.ref = null; rSession(); }, launchsc(e) { U.slot = +e.closest('.slot').dataset.s; launchScene(U.slot); }, stoptr(e) { eng.stopTrack(e.dataset.t); }, stopall() { P.tracks.forEach(t => eng.stopTrack(t.id)); }, addsc() { edit(addScene); }, addmidi() { edit(() => { addTrack('midi'); U.det = 'dev'; }); }, addaudio() { edit(() => addTrack('audio')); }, mixt() { U.mix = !U.mix; rSession(); }, launchgrp(e) { hintArr(); ctx.resume(); const i = +e.dataset.s, M = P.tracks.filter(t => t.grp === e.dataset.t), was = eng.playing; for (const t of M) { const c = t.clips[i], r = RT(t.id); if (!was) r.q = { slot: c ? i : -1, at: eng.sp }; else if (c || r.cur || !r.over) eng.launch(t.id, c ? i : -1); } if (!was) play(); }, stopgrp(e) { P.tracks.forEach(t => t.grp === e.dataset.t && eng.stopTrack(t.id)); }, addmenu(e) { const r = e.getBoundingClientRect(); menu(r.left, r.bottom, [['MIDI 軌', A.addmidi], ['音訊軌', A.addaudio], '-', ...(U.view === 'arr' ? [[P.ct?.on ? '收起和弦軌' : '顯示和弦軌', A.ctgl]] : []), ['文字產生和弦與旋律…', A.gen]]); }, ctgl() { ctShow(!P.ct?.on); }, ctmenu(e) { const r = e.getBoundingClientRect(); menu(r.left, r.bottom, ctList()); }, gen() { genOpen(); }, fit: fitArr,
   autot(e) { const t = T(e.dataset.t); if (aoOf(t).length) U.ao[t.id] = []; else { const L = Object.keys(t.auto).filter(k => t.auto[k].length && autoRef(t, k)); U.ao[t.id] = L.length ? L : ['vol']; } rArr(); }, autoclr(e) { const t = T(e.dataset.t), k = aoOf(t)[e.dataset.n]; edit(() => delete t.auto[k], () => { rArr(); rDetail(); }); },
   autohide(e) { const t = T(e.dataset.t), L = aoOf(t); L.splice(e.dataset.n, 1); U.ao[t.id] = L; rArr(); }, apick(e) { pickAuto(e, T(e.dataset.t), +e.dataset.n); }, cvw(e) { caView(e.dataset.v); }, cpick(e) { const c = clipOf(), t = T(U.ref.tr); pickAuto(e, t, 0, c.auto || {}, k => { U.cak[c.id] = k; caShow(); }); }, cfit() { const c = clipOf(); if (!c) return; if (isAll(c)) { const y = U.ry; rollFit(c); U.ry = y; } else rollWhole(c); drawRoll(); }, ckey(e) { U.cak[clipOf().id] = e.dataset.ck; caShow(); }, cclr() { caClr(); }, cclra() { caClr(true); }, autoadd(e) { pickAuto(e, T(e.dataset.t), -1); },
   ncopy() { copyN() || toast('請先選取音符'); }, npaste() { pasteN(); }, nfast() { scaleN(.5); }, nslow() { scaleN(2); },
@@ -1701,7 +1889,7 @@ document.addEventListener('input', e => { if (e.target.id === 'q') { U.q = e.tar
 
 /* 右鍵／長按選單 */
 document.addEventListener('contextmenu', e => {
-  const el = e.target; if (el.closest('input,dialog')) return; e.preventDefault(); if (dragging) return; const kq0 = el.closest('.selp')?.querySelector('[data-k]') || el.closest('[data-k]'), q0 = kq0 && kq(kq0), kt = q0?.ak && T(q0.at || U.tr); if (kt && autoRef(kt, q0.ak)) return menu(e.clientX, e.clientY, [['在編曲中自動化', () => { if (U.view !== 'arr') A.view({ dataset: { v: 'arr' } }); showAuto(kt, q0.ak); }], ...(caRef(kt) ? [['在片段中自動化', () => caOpen(q0.ak)]] : []), ...(kt.auto[q0.ak]?.length ? [['清除自動化', () => edit(() => delete kt.auto[q0.ak])]] : [])]); const x = e.clientX, y = e.clientY, sc = el.closest('.scene'), s = el.closest('.slot[data-t]'), h = el.closest('.chead,.hd'), mk = el.closest('.mk'); if (mk) return markMenu(x, y, P.marks.find(m => m.id === mk.dataset.mk));
+  const el = e.target; if (el.closest('input,dialog')) return; e.preventDefault(); if (dragging) return; const kq0 = el.closest('.selp')?.querySelector('[data-k]') || el.closest('[data-k]'), q0 = kq0 && kq(kq0), kt = q0?.ak && T(q0.at || U.tr); if (kt && autoRef(kt, q0.ak)) return menu(e.clientX, e.clientY, [['在編曲中自動化', () => { if (U.view !== 'arr') A.view({ dataset: { v: 'arr' } }); showAuto(kt, q0.ak); }], ...(caRef(kt) ? [['在片段中自動化', () => caOpen(q0.ak)]] : []), ...(kt.auto[q0.ak]?.length ? [['清除自動化', () => edit(() => delete kt.auto[q0.ak])]] : [])]); const x = e.clientX, y = e.clientY, sc = el.closest('.scene'), s = el.closest('.slot[data-t]'), h = el.closest('.chead,.hd'), mk = el.closest('.mk'); if (el.closest('#chs')) return ctCtx(x, y, e); if (mk) return markMenu(x, y, P.marks.find(m => m.id === mk.dataset.mk));
   if (sc) { const i = +sc.dataset.s; menu(x, y, [['重新命名', async () => { const n = await ask('場景名稱', P.scenes[i].name); if (n != null) edit(() => P.scenes[i].name = n); }], ['在下方插入場景', () => edit(() => { P.scenes.splice(i + 1, 0, { name: '' }); P.tracks.forEach(t => t.clips.splice(i + 1, 0, null)); fixRt(i + 1, 1); })], ['就地複製場景', () => edit(() => { P.scenes.splice(i + 1, 0, { ...P.scenes[i] }); P.tracks.forEach(t => t.clips.splice(i + 1, 0, t.clips[i] && { ...structuredClone(t.clips[i]), id: uid() })); fixRt(i + 1, 1); })], ['接到編曲末端', () => { const st = P.tracks.some(t => t.arr.length) ? songEnd() : 0, L = Math.max(0, ...P.tracks.map(t => t.clips[i]?.len || 0)); if (!L) return toast('這個場景沒有片段'); edit(() => P.tracks.forEach(t => t.clips[i] && placeClip(t, { id: uid(), start: st, len: L, off: 0, clip: structuredClone(t.clips[i]) }))); toast(`已放到編曲第 ${n3(barF(P, st) + 1)} 小節`); }], '-', ['刪除場景', () => { if (P.scenes.length < 2) return; edit(() => { P.scenes.splice(i, 1); P.tracks.forEach(t => t.clips.splice(i, 1)); fixRt(i, -1); U.ref = null; U.slot = 0; }); }]]); }
   else if (s) { const t = trk(s.dataset.t), i = +s.dataset.s, L = ssAll(); if (L.length > 1 && U.ss.has(skey(t, i))) return menu(x, y, [[`把 ${L.length} 個片段放進編曲（插入點）`, () => ssPlace(L, U.ins)], '-', ['刪除', del]]); selSlot(t, i, true); clipMenu(x, y, { k: 's', tr: t.id, slot: i }); } else if (h) trackMenu(x, y, T(h.dataset.t));
   else if (el.id === 'roll') rollMenu(e);
@@ -1795,7 +1983,7 @@ let infoK; const info = e => { const s = e.target.closest?.('[data-i]')?.dataset
 document.addEventListener('keydown', e => {
   const el = e.target, k = e.key, low = k.toLowerCase(), code = kcode(e), cmd = e.ctrlKey || e.metaKey; if ($('#dlg').open || U.home) return; if (grab && k === 'Tab') { e.preventDefault(); if (!e.repeat) grab.tab(); return; } if (k === 'Escape') { grab?.cancel(); pvStop(); endAud(); closeMenu(); U.ns.clear(); if (U.ss.size) { U.ss.clear(); rSession(); } drawRoll(); return; }
   if (menuEl) { if (k === 'ArrowDown' || k === 'ArrowUp') { e.preventDefault(); const b = [...menuEl.querySelectorAll('button')], i = b.indexOf(document.activeElement); b[(i + (k === 'ArrowDown' ? 1 : -1) + b.length) % b.length]?.focus(); } return; }
-  const typing = el.matches('input,select,textarea'); if (typing) { if (k === 'Enter') el.blur(); return; }
+  const typing = el.matches('input,select,textarea'); if (typing) { if (k === 'Enter') el.blur(); return; } if (U.cts.size && ctKey(e, k, low, cmd)) return;
   if (el.matches('[role=slider][data-k]') && /^(Arrow|Home|End)/.test(k)) { e.preventDefault(); const q = kq(el), v = q.get(), d = k === 'ArrowUp' || k === 'ArrowRight' ? 1 : k === 'ArrowDown' || k === 'ArrowLeft' ? -1 : 0; if (!e.repeat) snap(); kset(el, q, k === 'Home' ? q.min : k === 'End' ? q.max : q.st ? clamp(v + d * q.st, q.min, q.max) : kv(q, clamp(kn(q, v) + d * (e.shiftKey ? .005 : .03), 0, 1))); return; }
   if (cmd) { const f = { z: () => e.shiftKey ? A.redo() : A.undo(), y: A.redo, d: dupl, j: () => { if (U.view === 'arr') edJoin(); }, l: () => { if (U.view === 'arr') edLoop(); }, g: () => { const t = T(U.tr); grpDlg(t?.isGrp ? t : grpOf(P, t) || t); }, u: () => { if (U.det === 'clip' && !caOn() && clipOf()?.notes) A.qz(); }, e: split, c: () => { if (copyN() || copyA()) return; const c = clipOf(); if (c) { clipbd = structuredClone(c); lastBd = 'c'; toast('已拷貝片段'); } }, x: () => { if (noteSel().length) cutN(); else if (copyA()) del(); }, v: () => lastBd === 'n' && U.det === 'clip' && !caOn() && clipOf()?.notes ? pasteN() : paste(), a: () => { if (U.view === 'arr' && U.foc) { U.ns.clear(); U.ac = new Set(P.tracks.flatMap(t => t.arr.map(a => a.id))); return drawArr(); } const c = clipOf(); if (c?.notes && U.det === 'clip' && !caOn()) { U.ns = new Set(c.notes); drawRoll(); } }, s: () => { flush(); toast('已保存在這個瀏覽器'); } }[low]; if (low === 'f' && e.altKey) { e.preventDefault(); fadeQ('fi'); fadeQ('fo'); return; } if (f) { e.preventDefault(); f(); } return; }
   if (k === ' ') { e.preventDefault(); if (e.repeat) return; if (eng.playing) eng.stop(); else if (e.shiftKey) ctx.resume().then(() => { eng.play(); $('#bPlay').classList.add('on'); }); else play(); return; }
@@ -1967,7 +2155,7 @@ function rCh() {
   <div class="cho"><label>轉位<select id="chV" data-c="chinv">${opt(['原位', '第一轉位', '第二轉位', '第三轉位', '第四轉位', '第五轉位'].slice(0, Q.t.length).map((n, i) => [i, n]), Math.min(c.v, Q.t.length - 1))}</select></label><label>八度<select id="chO" data-c="choct">${opt([[-2, '-2'], [-1, '-1'], [0, '0'], [1, '+1'], [2, '+2']], c.o)}</select></label></div>
   <h4>換個種類</h4><div class="chq">${Object.entries(CHQ).filter(([, x]) => x.f === Q.f).sort((x, y) => +(y[0] === 'maj') - +(x[0] === 'maj')).map(([k, x]) => `<button data-cq="${k}" class="${k === c.q ? 'on' : ''}" aria-pressed="${k === c.q}" aria-label="${x.n}" translate="no">${c.r + x.s}</button>`).join('')}</div>
   <h4>和弦進行</h4><div class="cpl">${U.cp.map((x, i) => `<span class="cpi${chSeq === i ? ' now' : ''}" data-ci="${i}"><button data-a="cpsel" data-n="${i}"><b translate="no">${chName(x)}</b><small>${x.b} 拍</small></button><button data-a="cpdel" data-n="${i}" aria-label="移除 ${chName(x)}">✕</button></span>`).join('') || '<p>選好和弦後按「加入進行」，把幾個和弦排在一起聽。</p>'}</div>
-  <div class="cho"><button class="on" data-a="cpadd">加入進行</button><select id="chB" data-c="chbeat" aria-label="每個和弦的長度">${opt([[1, '1 拍'], [2, '2 拍'], [0, '1 小節'], [-2, '2 小節']], chBeats)}</select><button data-a="cpplay" ${U.cp.length ? '' : 'disabled'}>${chSeq == null ? '播放進行' : '停止'}</button><button data-a="cpclear" ${U.cp.length ? '' : 'disabled'}>清除</button></div><div class="cho"><button data-a="cpclip" data-i="變成 MIDI 片段|放進目前的音軌。在編曲畫面會放在插入點，在 Session 會放在空格子。">${U.cp.length ? '進行變成 MIDI 片段' : '和弦變成 MIDI 片段'}</button></div></div>`;
+  <div class="cho"><button class="on" data-a="cpadd">加入進行</button><select id="chB" data-c="chbeat" aria-label="每個和弦的長度">${opt([[1, '1 拍'], [2, '2 拍'], [0, '1 小節'], [-2, '2 小節']], chBeats)}</select><button data-a="cpplay" ${U.cp.length ? '' : 'disabled'}>${chSeq == null ? '播放進行' : '停止'}</button><button data-a="cpclear" ${U.cp.length ? '' : 'disabled'}>清除</button></div><div class="cho"><button data-a="cpclip" data-i="變成 MIDI 片段|放進目前的音軌。在編曲畫面會放在插入點，在 Session 會放在空格子。">${U.cp.length ? '進行變成 MIDI 片段' : '和弦變成 MIDI 片段'}</button></div><div class="cho">${U.cp.length ? '<button data-a="cpct" data-i="放進和弦軌|把這組和弦進行放到編曲最上方的和弦軌，從插入點的小節開始。">進行放進和弦軌</button>' : ''}<button data-a="gen" data-i="文字產生和弦與旋律|寫下想要的感覺，產生可以再修改的音符。">文字產生…</button></div></div>`;
   b.scrollTop = sy; if (fk) b.querySelector(fk)?.focus({ preventScroll: true });
 }
 const chLen = () => chBeats > 0 ? chBeats : chBeats ? P.sig * 2 : P.sig;
@@ -2008,6 +2196,7 @@ Object.assign(A, {
   spflip() { const t = trk(U.tr); edit(() => { const q = spOn(t); q.x = -q.x || 0; }); }, spzero() { const t = trk(U.tr); edit(() => Object.assign(spOn(t), { x: 0, y: .5, z: 0, w: .3 })); },
   chplay() { if (chSeq != null) chHush(); chPlay(U.ch, 1.4); }, cpadd() { U.cp.push({ r: U.ch.r, q: U.ch.q, v: U.ch.v, o: U.ch.o, b: chLen() }); chSave(); rCh(); }, cpdel(e) { chHush(); U.cp.splice(+e.dataset.n, 1); chSave(); rCh(); }, cpclear() { chHush(); U.cp = []; chSave(); rCh(); },
   cpsel(e) { const c = U.cp[e.dataset.n]; chHush(); chSelect({ r: c.r, q: c.q, v: c.v, o: c.o }); chPlay(c, 1.4); }, cpplay() { cpPlay(); },
+  cpct() { chHush(); ctFromCp(); },
   cpclip() {
     chHush(); const L = U.cp.length ? U.cp : [{ ...U.ch, b: chLen() }], len = L.reduce((s, c) => s + c.b, 0), n = L.length > 4 ? '和弦進行' : L.map(chName).join(' '); const make = () => { let s = 0; const N = []; for (const c of L) { for (const x of chNotes(c)) N.push({ id: uid(), p: clamp(x.p, 0, 127), s, d: c.b * .98, v: 92 }); s += c.b; } return { id: uid(), name: n, len, notes: N }; };
     loadItem({ kind: 'loop', raw: true, n, drum: false, make }, U.view === 'arr' ? { beat: U.ins } : {}); toast(`已建立片段「${n}」`);
@@ -2055,18 +2244,56 @@ let endOn = false, endAt = 0, endQ = 0; setInterval(() => {
 function drawAll() { drawArr(); drawRoll(); }
 function renderAll() { if (U.home) rHome(); rSp(); rCh(); rBar(); rBrowser(); rSession(); rArr(); rDetail(); rKeys(); }
 
+/* ───── 接回上次的內容 ───── */
+/* 開始錄音時請瀏覽器不要自動清掉資料；空間快滿時先提醒 */
+let askd = false; async function keepAsk() {
+  if (!askd) { askd = true; try { navigator.storage?.persist?.(); } catch { } }
+  try { const { quota, usage } = await navigator.storage.estimate(), m = (quota - usage) / 1048576; if (m < 80) toast(`這台裝置的空間快滿了，大約還能錄 ${Math.max(0, Math.floor(m / 12))} 分鐘`, 8000); } catch { }
+}
+async function restore(ours) {
+  if (ours) try {
+    /* 資料庫那一份比較新：上次 localStorage 放不下，或還沒寫好就當掉 */
+    const a = await Keep.auto(); if (a && a.at > (+ls.get('pat') || 0) && a.p !== JSON.stringify(P)) { const q = JSON.parse(a.p); if (q?.tracks?.length) { if (!P.demo) await Keep.stash({ name: P.name, key: ls.get('pkey') || '', p: JSON.stringify(P), n: 0 }); for (const t of q.tracks) { if (t.type === 'audio') t.arm = false; for (const c of t.clips) if (c) delete c.pend; } ls.set('pkey', a.key); ls.set('clean', a.clean); setP(q); if (U.home) rHome(); } }
+    await recover();
+  } catch (e) { console.error(e); }
+  await loadSamples(); lsProj(); const n = lostN(); if (n) toast(`有 ${n} 段錄音或音檔找不到聲音，片段上已經標出來`, 8000); rSession();
+}
+/* 錄到一半關掉或當掉：用日誌把聲音接回來。片段已經在專案裡的補上聲音，不在的放回原本的位置 */
+async function recover() {
+  let N = 0; const NT = new Map(); for (const m of await Keep.unfinished()) {
+    const C = await Keep.chunks(m.sid), sr = m.sr, last = C.length ? C[C.length - 1].t + C[C.length - 1].d.length / sr : 0, used = usedSamples(P), G = new Map(); let ok = true, n = 0;
+    const clipIn = id => { for (const t of P.tracks) for (const c of [...t.clips, ...t.arr.map(a => a.clip)]) if (c?.sample === id) return c; };
+    const track = h => { let t = trk(h.tr) || NT.get(h.tr); if (t) return t; t = mkTrack('audio', h.trn, COLORS[P.tracks.length % COLORS.length], null); t.named = true; NT.set(h.tr, t); t.clips = P.scenes.map(() => null); P.tracks.push(t); eng.sync(); return t; };
+    for (const h of m.takes) {
+      const lat = h.lat ?? m.lat ?? 0, secs = last - h.t0 - lat, open = h.t1 == null; let c = h.clip, id = h.id, len = c?.len, t1 = h.t1;
+      if (open) {
+        if (secs < .25) { if (h.k === 's') for (const t of P.tracks) t.clips.forEach((x, i) => { if (x?.sample === id) t.clips[i] = null; }); continue; }
+        if (h.k === 's') { const S = P.sig; len = Math.max(S, Math.ceil(secs * h.bpm / 60 / S - .01) * S); t1 = h.t0 + len * 60 / h.bpm; c = clipIn(id) || c; c.len = c.sb = len; delete c.pend; }
+        else { len = beatAt(P, secAt(P, h.start) + secs) - h.start; t1 = h.t0 + secs; c = audioClip(id = uid(), h.trn, len); c.len = len; if (bpmAt(P, h.start) !== bpmAt(P, h.start + len - STEP)) c.warp = 'raw'; }
+      }
+      const has = await db('samples', 'readonly', s => s.get(id)); if (!has) { if (!C.some(x => x.t < t1 + lat && x.t + x.d.length / sr > h.t0 + lat)) continue; if (!await putS(id, { name: c.name, bytes: encodeWav([recCut(C, sr, h.t0, t1, h.end, lat)], sr) })) { ok = false; SAMPLES.set(id, { name: c.name, bytes: FAIL.get(id).bytes, buf: await ctx.decodeAudioData(FAIL.get(id).bytes.slice(0)) }); } n++; }
+      if (used.has(id)) continue; if (has) n++; used.add(id); const t = track(h);
+      if (h.k === 's') { const i = t.clips[h.slot] ? t.clips.findIndex(x => !x) : h.slot; if (i >= 0) { t.clips[i] = c; continue; } }
+      if (!G.has(t)) G.set(t, []); G.get(t).push({ id: uid(), start: h.start ?? Math.max(0, ...t.arr.map(a => a.start + a.len)), len, off: 0, clip: c });
+    }
+    eng.sync(); for (const [t, L] of G) { const s = eng.strips.get(t.id); s.rt.ps = L.slice(0, -1); eng.keepPass(t, s, L[L.length - 1]); }
+    if (n) { P.demo = false; edAt = Date.now(); N += n; } const fl = await flush(true); if (ok && fl) await Keep.clear(m.sid); else Keep.left.add(m.sid);
+  }
+  if (N) { eng.sync(); renderAll(); if (U.home) rHome(); toast(`已救回上次沒有錄完或沒有存好的錄音，共 ${N} 段`, 9000); }
+}
 /* ───── 啟動 ───── */
 function boot(d = {}) {
   if (langBoot) langBoot.then(f => { txStart(); f(); if (U.home) rHome(); drawAll(); eqPaint(); }); else txStart();
-  ctx = new (window.AudioContext || window.webkitAudioContext)({ latencyHint: bufHint() }); let p; try { p = d.p || JSON.parse(ls.get('project')); if (!p?.tracks?.length) p = null; } catch { } P = p || demoProject(); normSrc(P, !!p); for (const t of P.tracks) { markNamed(t); if (t.type === 'audio') t.arm = false; for (const c of t.clips) if (c) delete c.pend; } eng = new Engine(ctx, P);
-  mic = eng.mic = new Mic(eng, MO, async (id, r) => { if (await db('samples', 'readwrite', s => s.put(r, id)) == null) toast('瀏覽器無法保存錄音，請匯出專案檔備份', 5000); flush(); rBrowser(); drawAll(); micSync(); window.BTX?.saved(); }); mic.onend = () => { MON.clear(); audioArm().forEach(t => t.arm = false); toast('麥克風已中斷'); renderAll(); };
+  ctx = new (window.AudioContext || window.webkitAudioContext)({ latencyHint: bufHint() }); let p; try { p = d.p || JSON.parse(ls.get('project')); if (!p?.tracks?.length) p = null; } catch { } P = p || demoProject(); normSrc(P, !!p); if (p && !d.p && ls.get('project') === JSON.stringify(P)) lastS = JSON.stringify(P); for (const t of P.tracks) { markNamed(t); if (t.type === 'audio') t.arm = false; for (const c of t.clips) if (c) delete c.pend; } eng = new Engine(ctx, P);
+  mic = eng.mic = new Mic(eng, MO, async (id, r) => { const ok = await putS(id, r); flush(); rBrowser(); drawAll(); micSync(); window.BTX?.saved(); return ok; });
+  mic.log = new Keep.Log(ctx.sampleRate, () => mic.lat, () => flush(true), keepAsk); mic.onend = () => { MON.clear(); audioArm().forEach(t => t.arm = false); toast('麥克風已中斷'); renderAll(); };
   midiInit();
-  eng.on = (k, t) => { if (k === 'rec' && t) recDone(t); if (k === 'rec' || k === 'launch') { save(); rSession(); if (k === 'rec') { rArr(); rDetail(); } } else if (k === 'note') { save(); if (U.ref?.tr === t.id) drawRoll(); } else if (k === 'stop') { save(); if (U.view === 'arr') eng.sp = U.ins; rSession(); rArr(); } };
+  eng.on = (k, t) => { if (k === 'rec' && t) recDone(t); if (k === 'rec' || k === 'launch') { if (k === 'rec' && mic.log.c) queueMicrotask(() => flush(true)); else save(); rSession(); if (k === 'rec') { rArr(); rDetail(); } } else if (k === 'note') { save(); if (U.ref?.tr === t.id) drawRoll(); } else if (k === 'stop') { save(); if (U.view === 'arr') eng.sp = U.ins; rSession(); rArr(); } };
   const t = P.demo ? P.tracks[5] : P.tracks[0]; U.tr = t.id; const i = t.clips.findIndex(Boolean); if (i >= 0) { U.slot = i; U.ref = { k: 's', tr: t.id, slot: i }; } fitRoll(); if (kvTouch) U.min = true; if (isPh()) { U.min = true; U.br = false; } if (CBQ.matches) U.mix = false; renderAll(); if (ls.get('view') === 'arr') A.view({ dataset: { v: 'arr' } });
   addEventListener('hashchange', () => showHome(location.hash !== '#studio')); const from = location.hash.match(/^#(?:(tour)|adv-(\d))$/); if (from?.[2] && ADV[from[2]]) advK = +from[2];   /* 從使用手冊連過來 */ if (d.p) go(!!d.h); else showHome(location.hash !== '#studio');
   if (from && !d.p) { if (from[1]) A.tour(); else requestAnimationFrame(() => $('#adv')?.scrollIntoView()); }
-  info({ target: document.body }); if (!p) setClean(); loadSamples(); lsProj(); const ro = new ResizeObserver(drawAll); ro.observe($('#center')); ro.observe($('#dbody')); rkFit(); new ResizeObserver(rkFit).observe($('#dbody')); frame(); document.fonts?.ready.then(drawAll);
-  document.addEventListener('visibilitychange', () => { eng.look = document.hidden ? 1.6 : 0; eng.tick(); if (document.hidden) flush(); }); addEventListener('pagehide', flush);
+  info({ target: document.body }); if (!p) setClean(); restore(!d.p); lsProj(); const ro = new ResizeObserver(drawAll); ro.observe($('#center')); ro.observe($('#dbody')); rkFit(); new ResizeObserver(rkFit).observe($('#dbody')); frame(); document.fonts?.ready.then(drawAll);
+  document.addEventListener('visibilitychange', () => { eng.look = document.hidden ? 1.6 : 0; eng.tick(); if (document.hidden) flush(true); }); addEventListener('pagehide', () => flush(true));
   window.DESK?.onOpen?.((n, d) => openFiles([new File([d], n)]));   // 在電腦上雙擊專案檔
   window.CLOUD?.start({ dlg, sure, toast, esc, packP, keepP, flush, open: (t, n) => openFiles([new File([t], n + '.json')]), cur: () => ({ n: tx(P.name), p: P }), saved: () => homeP, draw: () => { if (U.home) rHome(); }, reload: lsProj });
   window.claude?.use?.('downloads').then(x => DL = x, () => { }); window.claude?.hot?.snapshot?.(() => ({ p: P, h: U.home })); window.__back = () => { if (U.home && DAPP) return Start.back(); if (menuEl) closeMenu(); else if (projEl) closeProj(); else if (Tour.i >= 0) Tour.end(); else if (U.rkw) { U.rkw = null; rkWin(); } else if (Object.keys(FPS).length) fpShut(Object.keys(FPS).pop()); else if (root.classList.contains('bo')) moreShut(); else return false; return true; }; window.__daw = { zone, addMark, grpDlg, trkRows, rowH, get spG() { return spG; }, kitPut, renderAll, panQ, edSel, geo, vY, rows, aoOf, fadeDots, scaleN, get P() { return P; }, eng, mic, midi, MO, U, A, ctx };

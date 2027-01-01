@@ -65,6 +65,7 @@ const mvMarks = (P, f) => { for (const m of P.marks || []) m.t = f(m.t); for (co
 const autoL = (P, hold, f) => { for (const t of allT(P)) for (const k in t.auto || {}) if (t.auto[k].length) t.auto[k] = f(t.auto[k], x => autoVal(t.auto[k], x, hold(t, k)), t, k).sort((a, b) => a.t - b.t); };
 const TJ = 1e-3;   // 數值瞬間跳開時，兩個節點的間隔
 function insTime(P, at, w, hold) {
+  ctIns(P, at, w);
   for (const t of P.tracks) { for (const a of [...t.arr]) cutClip(t, a, at); for (const a of t.arr) if (a.start >= at - EPS) a.start += w; }
   mvMarks(P, x => x >= at - EPS && (x > EPS || at < EPS) ? x + w : x);
   autoL(P, hold, (L, v) => L.some(p => p.t < at) && L.some(p => p.t >= at) ? [...L.filter(p => p.t < at), { t: at, v: v(at) }, ...(L.some(p => Math.abs(p.t - at) < EPS) ? [] : [{ t: at + w, v: v(at) }]), ...L.filter(p => p.t >= at).map(p => ({ ...p, t: p.t + w }))] : L.map(p => p.t >= at ? { ...p, t: p.t + w } : p));
@@ -74,15 +75,15 @@ function delTime(P, a, b, hold) {
   const w = b - a, m = x => x <= a ? x : x >= b ? x - w : a;
   /* 刪掉的範圍裡如果改過速度或拍號，後面的內容要維持原本的速度與拍號 */
   { const I = (P.marks || []).filter(k => k.t > a - EPS && k.t < b - EPS), z = {}; for (const k of I) { if (k.bpm) z.bpm = k.bpm; if (k.sig) z.sig = k.sig; } if (I.length) { P.marks = P.marks.filter(k => !I.includes(k)); const n = P.marks.find(k => Math.abs(k.t - b) < EPS); if (n) { n.bpm ||= z.bpm; n.sig ||= z.sig; } else if (z.bpm || z.sig) { P.marks.push({ id: uid(), t: b, n: '', ...z }); P.marks.sort((x, y) => x.t - y.t); } } }
-  for (const t of P.tracks) if (t.takes) t.takes = t.takes.filter(k => !(k.start < b - EPS && k.start + k.len > a + EPS)); mvMarks(P, m);
+  ctDel(P, a, b); for (const t of P.tracks) if (t.takes) t.takes = t.takes.filter(k => !(k.start < b - EPS && k.start + k.len > a + EPS)); mvMarks(P, m);
   for (const t of P.tracks) { clearRange(t, a, b); for (const c of t.arr) if (c.start >= b - EPS) c.start -= w; }
   autoL(P, hold, (L, v) => { const I = L.some(p => p.t > a - EPS && p.t < b + EPS) || L.some(p => p.t < a) && L.some(p => p.t > b); if (!I) return L.map(p => ({ ...p, t: m(p.t) })); const x = v(a), y = v(b); return [...L.filter(p => p.t < a - EPS), { t: a, v: x }, ...(Math.abs(x - y) > 1e-4 ? [{ t: a + TJ, v: y }] : []), ...L.filter(p => p.t > b + EPS).map(p => ({ ...p, t: Math.max(a + TJ, p.t - w) }))]; });
   const l = P.loop, s = m(l.start), e = m(l.end); if (e - s > .24) { l.start = s; l.end = e; }
 }
 function dupTime(P, a, b, hold) {
-  const w = b - a, C = P.tracks.map(t => { const q = { arr: structuredClone(t.arr) }; clearRange(q, 0, a); clearRange(q, b, 1e9); return q.arr; }), A = new Map(), M = structuredClone((P.marks || []).filter(m => m.t > a - EPS && m.t < b - EPS)), z0 = { bpm: bpmAt(P, a), sig: barAt(P, a).s }, z1 = { bpm: bpmAt(P, b), sig: barAt(P, b).s };
+  const w = b - a, H = ctCut(P.ct?.L, a, b), C = P.tracks.map(t => { const q = { arr: structuredClone(t.arr) }; clearRange(q, 0, a); clearRange(q, b, 1e9); return q.arr; }), A = new Map(), M = structuredClone((P.marks || []).filter(m => m.t > a - EPS && m.t < b - EPS)), z0 = { bpm: bpmAt(P, a), sig: barAt(P, a).s }, z1 = { bpm: bpmAt(P, b), sig: barAt(P, b).s };
   autoL(P, hold, (L, v, t, k) => { A.set(t.id + '/' + k, [{ t: a, v: v(a) }, ...L.filter(p => p.t > a + TJ && p.t < b - TJ), { t: b - TJ, v: v(b - TJ) }]); return L; });
-  insTime(P, b, w, hold); P.tracks.forEach((t, i) => C[i].forEach(c => { c.id = uid(); c.clip.id = uid(); c.start += w; placeClip(t, c); }));
+  insTime(P, b, w, hold); if (H.length) ctPut(P.ct.L, H.map(x => ({ ...x, s: x.s + w }))); P.tracks.forEach((t, i) => C[i].forEach(c => { c.id = uid(); c.clip.id = uid(); c.start += w; placeClip(t, c); }));
   /* 複製出來的那段沿用原本的速度與拍號，後面的也維持不變 */
   if (M.length) { P.marks.push(...M.map(m => ({ ...m, id: uid(), t: m.t + w }))); const pin = (t, z) => { let m = P.marks.find(m => Math.abs(m.t - t) < EPS); for (const k of ['bpm', 'sig']) if (M.some(x => x[k]) && !m?.[k]) { if (!m) P.marks.push(m = { id: uid(), t, n: '' }); m[k] = z[k]; } }; pin(b, z0); pin(b + w, z1); P.marks.sort((x, y) => x.t - y.t); }
   autoL(P, hold, (L, v, t, k) => { const x = A.get(t.id + '/' + k); if (!L.some(p => p.t > a + EPS && p.t < b + w + EPS)) return L; const y = v(b + w); return [...L.filter(p => p.t < b - TJ - EPS), { ...x[x.length - 1] }, ...x.map(p => ({ ...p, t: p.t + w })), ...(L.some(p => Math.abs(p.t - b - w) < EPS) ? [] : [{ t: b + w, v: y }]), ...L.filter(p => p.t > b + w - EPS)]; });

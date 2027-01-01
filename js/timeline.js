@@ -20,6 +20,7 @@ const markFor = (P, x, k) => { let o = P; for (const m of P.marks || []) if (m[k
 function normMarks(P) {
   P.marks = (Array.isArray(P.marks) ? P.marks : []).filter(m => m && Number.isFinite(m.t) && m.t >= 0).sort((a, b) => a.t - b.t);
   for (const m of P.marks) { m.id ||= uid(); m.n = String(m.n ?? ''); if (m.bpm != null && !(m.bpm >= 40 && m.bpm <= 240)) delete m.bpm; if (m.sig != null && !(m.sig >= 1 && m.sig <= 12)) delete m.sig; }
+  ctNorm(P);
   P.groups = (Array.isArray(P.groups) ? P.groups : []).filter(g => g?.id); const G = new Set(P.groups.map(g => g.id)); for (const t of P.tracks) if (t.grp && !G.has(t.grp)) delete t.grp;
   P.groups = P.groups.filter(g => P.tracks.some(t => t.grp === g.id)); for (const g of P.groups) { g.type = 'bus'; g.isGrp = true; g.fx ||= []; g.auto ||= {}; g.sends ||= P.returns.map(() => 0); g.color ||= '#c9beb0'; g.name = String(g.name || '群組'); }
 }

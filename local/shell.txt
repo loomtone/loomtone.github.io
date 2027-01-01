@@ -46,7 +46,7 @@ if (location.protocol === 'file:' || navigator.standalone || /LoomtoneApp/.test(
     <section id="session" aria-label="Session 視圖"></section>
     <section id="arr" aria-label="編曲視圖" hidden>
       <div id="arrBar" role="toolbar" aria-label="編曲工具"></div>
-      <div id="arrTop"><div id="arrRul"><canvas id="ascr" role="scrollbar" tabindex="0" aria-orientation="horizontal" aria-controls="lanes" aria-label="編曲捲軸" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" data-i="編曲捲軸|拖曳方塊左右捲動，拉動方塊兩端縮放，點空白處跳到那裡，雙擊顯示全曲。"></canvas><canvas id="ruler" data-i="時間尺規|左右拖曳捲動、上下拖曳縮放，點一下設定播放起點。標著「循環」的括線是循環範圍，可拖曳移動或拉動兩端，點一下開關。"></canvas><div id="mks" role="group" aria-label="段落標記" data-i="段落標記|雙擊空白處新增標記。點標記跳到那裡，拖曳可移動，雙擊可改名，也可以讓速度或拍號從那裡開始改變。"></div></div><div id="arrTools"></div></div>
+      <div id="arrTop"><div id="arrRul"><canvas id="ascr" role="scrollbar" tabindex="0" aria-orientation="horizontal" aria-controls="lanes" aria-label="編曲捲軸" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" data-i="編曲捲軸|拖曳方塊左右捲動，拉動方塊兩端縮放，點空白處跳到那裡，雙擊顯示全曲。"></canvas><canvas id="ruler" data-i="時間尺規|左右拖曳捲動、上下拖曳縮放，點一下設定播放起點。標著「循環」的括線是循環範圍，可拖曳移動或拉動兩端，點一下開關。"></canvas><div id="mks" role="group" aria-label="段落標記" data-i="段落標記|雙擊空白處新增標記。點標記跳到那裡，拖曳可移動，雙擊可改名，也可以讓速度或拍號從那裡開始改變。"></div><div id="chs" role="group" aria-label="和弦軌" hidden data-i="和弦軌|雙擊空白處新增和弦。拖曳移動，拉右邊改長度，雙擊可以編輯。"></div></div><div id="arrTools"></div></div>
       <div id="arrBody"><div id="lanesW"><canvas id="lanes"></canvas></div><div id="heads"></div></div>
       <div id="arrBot"><canvas id="secs" role="img" aria-label="時間（分：秒）" data-i="時間軸|歌曲實際的分鐘與秒數。"></canvas><div id="arrFt"></div></div><div id="arrMix" hidden></div><div id="aph" class="ph"></div><div id="ains"></div>
     </section>
@@ -68,6 +68,8 @@ if (location.protocol === 'file:' || navigator.standalone || /LoomtoneApp/.test(
 <script src="js/source.js"></script>
 <script src="js/space.js"></script>
 <script src="js/chord.js"></script>
+<script src="js/players.js"></script>
+<script src="js/compose.js"></script>
 <script src="js/timeline.js"></script>
 <script src="js/edit.js"></script>
 <script src="js/icons.js"></script>
@@ -87,6 +89,7 @@ if (location.protocol === 'file:' || navigator.standalone || /LoomtoneApp/.test(
 <script src="js/fxview.js"></script>
 <script src="js/auto.js"></script>
 <script src="js/rackui.js"></script>
+<script src="js/keep.js"></script>
 <script src="js/mic.js"></script>
 <script src="js/devices.js"></script>
 <script src="js/home.js"></script>

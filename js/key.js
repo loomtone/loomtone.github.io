@@ -42,7 +42,7 @@ function shiftKey(P, from, to, dir, ids, beatsOf) {
     }
     for (const m of t.mfx || []) if (m.type === 'scale' && m.p.type !== 'proj') m.p.root = String(((+m.p.root + st) % 12 + 12) % 12);
   }
-  P.scale = { root: to.root, type: to.type }; P.songKey = { root: to.root, type: to.type }; return st;
+  ctShift(P, from, to, st); P.scale = { root: to.root, type: to.type }; P.songKey = { root: to.root, type: to.type }; return st;
 }
 /* 曲子改過調性後，新加入的樂句也換到同一個調 */
 function loopInKey(c, K) { if (K && c?.notes) { const st = keySteps(LOOP_KEY, K); for (const n of c.notes) n.p = keyPitch(n.p, LOOP_KEY, K, st); } return c; }

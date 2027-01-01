@@ -41,3 +41,10 @@ function cwSvg(K, sel, seven) {
 const cwLbl = (c, k) => k === 2 ? c.r + '°' : c.r + (k ? 'm' : '');
 /* 圓盤上某一格代表的和弦。七和弦模式時選調內的那一種 */
 function cwChord(i, k, K, seven) { const r = cwRoot(i, k, K); if (!seven) return { r, q: ['maj', 'm', 'dim'][k] }; if (k) return { r, q: k === 2 ? 'm7b5' : 'm7' }; return { r, q: chDeg({ r, q: 'maj7' }, K) ? 'maj7' : '7' }; }
+/* ───── 音名與和弦音符：辨識和弦、和弦軌與文字產生共用 ───── */
+const CRS = ['C', 'C♯', 'D', 'E♭', 'E', 'F', 'F♯', 'G', 'A♭', 'A', 'B♭', 'B'], CRSH = ['C', 'C♯', 'D', 'D♯', 'E', 'F', 'F♯', 'G', 'G♯', 'A', 'A♯', 'B'], CRSF = ['C', 'D♭', 'D', 'E♭', 'E', 'F', 'G♭', 'G', 'A♭', 'A', 'B♭', 'B'];
+/* 依調性決定寫升記號或降記號，例如 F 大調寫 B♭ 而不是 A♯ */
+function crRoot(pc, K) { if (!K) return CRS[pc]; const p = keyPos(K), sc = K.type === 'minor' ? [0, 2, 3, 5, 7, 8, 10] : [0, 2, 4, 5, 7, 9, 11], i = sc.indexOf((pc - K.root + 12) % 12), n = i >= 0 ? chNote((K.type === 'minor' ? CWN : CWM)[p], [sc[i], i + 1]) : ''; return /^[A-G][♯♭]?$/.test(n) && !/^(E♯|B♯|C♭|F♭)$/.test(n) ? n : (p >= 6 ? CRSF : p >= 2 ? CRSH : CRS)[pc]; }
+const crName = x => x.r == null ? '無和弦' : chName(x) + (x.v ? '/' + chNote(x.r, CHQ[x.q].t[x.v]) : '');
+/* 和弦換成音符：上面是助手的柱式排列，low 另外加一個低音（轉位時是最低的那個音） */
+function crNotes(L, { low, beat }) { const N = []; for (const x of L) { if (x.r == null) continue; const T = chNotes({ r: x.r, q: x.q, v: x.v }).map(n => n.p); if (low) T.unshift(36 + (notePc(x.r) + CHQ[x.q].t[x.v][0]) % 12); const S = beat ? x.g.map((s, i) => [s, (x.g[i + 1] ?? x.s + x.d) - s]) : [[x.s, x.d]]; for (const [s, d] of S) for (const p of T) N.push({ id: uid(), p, s, d: d * .98, v: 92 }); } return N; }
