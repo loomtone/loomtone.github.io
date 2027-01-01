@@ -4,7 +4,7 @@
 const policyBlocks = f => { const p = document.permissionsPolicy || document.featurePolicy; try { return !!p?.features?.().includes(f) && !p.allowsFeature(f); } catch { return false; } };
 
 class Midi {
-  /* o：設定（mi 輸入、mo 輸出、mt 送出範圍），h：{ on(key, 音高, 力度), off(key), chan(音軌 id) → 頻道或 -1, change() } */
+  /* o：設定（mi 輸入、mo 輸出、mt 送出範圍），h：{ on(key, 音高, 力度), off(key), cc(頻道, 編號, 數值), chan(音軌 id) → 頻道或 -1, change() } */
   constructor(ctx, o, h) { this.ctx = ctx; this.o = o; this.h = h; this.acc = null; this.sus = new Map(); this.act = new Map(); this.last = null; this.ext = []; }
   static get supported() { return !!navigator.requestMIDIAccess; }
   /* window.BTX 只有軟體版有（mobile/bt.js）：ext 是由 App 直接收送的藍牙樂器；Windows 版把連線開在隱藏的框架裡，才能整個關掉重找 */
@@ -26,6 +26,7 @@ class Midi {
     else if (st === 128 || st === 144) { const s = this.sus.get(ch); if (s) s.add(k); else { this.down.delete(k); this.h.off(k); } }
     else if (st === 176 && p === 64) { if (v >= 64) { if (!this.sus.has(ch)) this.sus.set(ch, new Set()); } else { for (const x of this.sus.get(ch) || []) { this.down.delete(x); this.h.off(x); } this.sus.delete(ch); } }
     else if (st === 176 && (p === 120 || p === 123)) this.letGo();
+    else if (st === 176 && p < 120) this.h.cc?.(ch, p, v);
   }
   /* 送出一個音。t、off 是音訊時鐘的秒數，換算成 MIDI 用的時刻；傳回放開的函式 */
   note(id, p, v, t, off) {

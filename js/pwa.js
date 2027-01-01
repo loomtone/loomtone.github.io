@@ -26,7 +26,7 @@
   try { const s = navigator.audioSession; if (s) { s.type = 'playback'; const m = navigator.mediaDevices, g = m?.getUserMedia?.bind(m); if (g) m.getUserMedia = async o => { s.type = 'play-and-record'; try { const st = await g(o); st.getTracks().forEach(t => { const f = t.stop.bind(t); t.stop = () => { f(); s.type = 'playback'; }; }); return st; } catch (e) { s.type = 'playback'; throw e; } }; } } catch { }
   const MIME = { wav: 'audio/wav', mp3: 'audio/mpeg', mid: 'audio/midi', json: 'application/json', musicxml: 'application/xml', zip: 'application/zip' };
   window.DESK = {
-    version: '2027.01.01', lang() { },
+    version: '2027.01.01', rel: '1.6.0', lang() { },
     words: l => { const x = W[l] || W.zh; return { 0: x[0], 1: x[1], 10: x[9] }; },
     async save(name, data) {
       const f = new File([data], name, { type: MIME[name.split('.').pop()] || 'application/octet-stream' });

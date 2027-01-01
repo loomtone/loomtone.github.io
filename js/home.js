@@ -40,8 +40,12 @@ const Weave = {
     this.bars.forEach((e, i) => { const h = Math.round((this.H[i] + this.b[i] * 2) * 10) / 10; if (e.h0 === h) return; e.h0 = h; e.setAttribute('y', 500 - h / 2); e.setAttribute('height', h); });
   },
   rest() { for (const a of [...this.d, ...this.v, this.b, this.bv]) a.fill(0); this.rings = []; this.px = null; this.draw(0); },
+  calm() { return !this.px && !this.rings.length && ![...this.d, this.b].some(a => a.some(x => Math.abs(x) > .2)) && ![...this.v, this.bv].some(a => a.some(x => Math.abs(x) > 2)); },
   /* 只有看得到首頁時才動；分頁在背景時瀏覽器不會呼叫 */
-  go() { cancelAnimationFrame(this.raf); this.raf = 0; if (!this.on || !this.el || !this.see || this.still.matches) return; let z = 0; const f = n => { const e = Math.min(.05, (n - (z || n)) / 1000), c = Math.ceil(e * 120); z = n; for (let i = 0; i < c; i++) this.step(e / c); this.draw(n / 1700); this.raf = requestAnimationFrame(f); }; this.raf = requestAnimationFrame(f); },
+  go() { cancelAnimationFrame(this.raf); this.raf = 0; if (!this.on || !this.el || !this.see || this.still.matches) return; let z = 0; const f = n => {
+    this.raf = requestAnimationFrame(f); const quiet = this.calm(); if (quiet && n - z < 31) return;   /* 沒有人撥動時，只剩緩慢的飄動，每秒 30 格就夠 */
+    const e = Math.min(.05, (n - (z || n)) / 1000), c = Math.ceil(e * 120); z = n; if (!quiet) for (let i = 0; i < c; i++) this.step(e / c); this.draw(n / 1700);
+  }; this.raf = requestAnimationFrame(f); },
   run(on) { this.on = on; if (!on) this.px = null; this.go(); },
 };
 document.addEventListener('pointerover', e => { const b = e.pointerType === 'mouse' && e.target.closest?.('#home .go'); if (b && !b.contains(e.relatedTarget)) Weave.ring(-60, 500); });

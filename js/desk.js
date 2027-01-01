@@ -1,6 +1,8 @@
 /* 電腦版專用：自動更新的提示，以及設定裡的版本資訊 */
 'use strict';
 if (window.DESK) {
+  /* 語音控制：只比對指令清單，在這台電腦上辨識 */
+  if (DESK.vox) { let cb = () => { }; window.VOX = { kind: 'win', start(l, hands, f) { cb = f; DESK.vox.start(vGram(l), hands); }, stop() { DESK.vox.stop(); } }; DESK.vox.on((k, v) => { if (k === 'maybe') window.__daw?.eng.playing ? cb('hold', v) : cb('text', v); else cb(k, v); }); }
   const T = {
     zh: ['新版 {} 已經準備好', '重新啟動並更新', '稍後', '軟體版本', '檢查更新', '正在檢查…', '已經是最新版', '正在下載 {}', '無法檢查更新，請確認網路後再試', '錄音中，請先停止錄音再更新', '稍後關閉軟體時會自動安裝'],
     hans: ['新版 {} 已经准备好', '重新启动并更新', '稍后', '软件版本', '检查更新', '正在检查…', '已经是最新版', '正在下载 {}', '无法检查更新，请确认网络后再试', '录音中，请先停止录音再更新', '稍后关闭软件时会自动安装'],
@@ -23,12 +25,12 @@ if (window.DESK) {
   const box = () => {
     const w = document.querySelector('#dlg .setw .sets'); if (!w) return; let s = document.getElementById('dvS');
     if (!s) { const l = document.createElement('span'), r = document.createElement('span'); l.id = 'dvL'; r.id = 'dvR'; r.style.cssText = 'display:flex;flex-wrap:wrap;gap:8px;align-items:center'; for (const x of [l, r]) x.setAttribute('data-notx', ''); r.innerHTML = '<b></b><button type="button" data-up="check"></button><span id="dvS" role="status"></span>'; w.append(l, r); s = document.getElementById('dvS'); }
-    const r = document.getElementById('dvR'), b = r.querySelector('button'); const set = (e, v) => { if (e.textContent !== v) e.textContent = v; }; set(document.getElementById('dvL'), t(3)); set(r.querySelector('b'), DESK.version); set(b, st.s === 'ready' ? t(1) : t(4)); b.dataset.up = st.s === 'ready' ? 'go' : 'check'; b.disabled = st.s === 'busy' || st.s === 'load'; set(s, say());
+    const r = document.getElementById('dvR'), b = r.querySelector('button'); const set = (e, v) => { if (e.textContent !== v) e.textContent = v; }; set(document.getElementById('dvL'), t(3)); set(r.querySelector('b'), DESK.version); set(b, st.s === 'ready' ? t(1) : t(4)); b.dataset.up = st.s === 'ready' ? 'go' : 'check'; b.disabled = st.s === 'busy' || st.s === 'load'; set(s, say()); DESK.more?.(w);
   };
   const draw = () => { bar(); box(); };
   document.addEventListener('click', e => {
     const b = e.target.closest?.('[data-up]'); if (!b) return; e.stopPropagation(); const k = b.dataset.up;
     if (k === 'check') DESK.check(); else if (k === 'later') { shut = st.v; draw(); tell(t(10)); } else if (document.querySelector('.recing')) tell(t(9)); else { b.disabled = true; DESK.install(); }
   }, true);
-  window.UPD = { say, st: () => st }; DESK.onUpdate(x => { st = x; draw(); dispatchEvent(new Event('deskupd')); }); new MutationObserver(draw).observe(document.getElementById('dlg'), { childList: true }); new MutationObserver(draw).observe(document.documentElement, { attributes: true, attributeFilter: ['lang'] });
+  window.UPD = { say, st: () => st }; DESK.onUpdate(x => { st = x; draw(); dispatchEvent(new Event('deskupd')); }); addEventListener('deskupd', () => DESK.more && box()); new MutationObserver(draw).observe(document.getElementById('dlg'), { childList: true }); new MutationObserver(draw).observe(document.documentElement, { attributes: true, attributeFilter: ['lang'] });
 }

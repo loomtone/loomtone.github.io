@@ -526,8 +526,8 @@ class Engine {
     if (r.rec) { n = { p, s: Math.max(0, rq(a.gb - r.rec.start)), d, v }; r.rec.clip.notes.push(n); }
     else if (r.last && a.gb >= r.last.start && a.gb < r.last.end - EPS && r.last.clip.notes) { const c = r.last.clip; n = { p, s: Math.max(0, rq(a.gb - r.last.start)), d, v }; c.notes.push(n); if (n.s >= r.last.max - EPS) n.s = 0; else c.len = Math.min(r.last.max, Math.max(c.len, this.recEnd([n]))); this.wrap(c); }   // 收尾前最後一刻彈的音
     else if (this.over && r.cur && tr.clips[r.cur.slot]?.notes) { const c = tr.clips[r.cur.slot]; n = { p, s: rq(((a.gb - r.cur.start) % c.len + c.len) % c.len) % c.len, d, v }; c.notes.push(n); this.dubN = (this.dubN || 0) + 1; }
-    else if (this.rec) { (r.an ||= []).push({ p, s: Math.max(0, rq(a.sp)), d, v, g: a.gb }); return; }
-    if (n) { this.skip.set(n, this.gb + .5); this.on('note', tr); }
+    else if (this.rec) { a.rec = 1; (r.an ||= []).push({ p, s: Math.max(0, rq(a.sp)), d, v, g: a.gb }); return; }
+    if (n) { a.rec = 1; /* 已經錄進片段，「找回剛才的彈奏」就不再算 */ this.skip.set(n, this.gb + .5); this.on('note', tr); }
   }
 }
 /* 奇數的十六分音符受搖擺影響；寫回的音符可用 n.sw 指定 */

@@ -43,8 +43,18 @@ const Ori = {
   /* 畫面更新跟不上時改成幾乎不動，這次開啟期間都維持 */
   lag(dt) { if (this.slow || this.mode !== 'full' || document.hidden || dt > 1000) return; this.n++; if (dt > 45) this.bad++; if (this.n >= 150) { if (this.bad > 60) this.calm(); this.n = this.bad = 0; } },
   calm() { if (this.slow) return; this.slow = true; this.set(this.mode); },
+  /* 動作用計時器帶動，不跟著螢幕每一格重畫：待機每秒 12 格、睡著 8 格、播放與其他動作 30 格。看不見時不動 */
+  T: 0, at: 0, P: new Map(), tick(now) { if (now - this.at > 30) this.pace(140); },   /* 播放時和量表在同一格更新，不另外多畫一格 */
+  pace(min = 0) {
+    let ms = 250; const now = this.at = performance.now(), seen = new Set(); if (!document.hidden && this.mode === 'full' && !this.slow) for (const b of document.querySelectorAll('.ori .bird')) {
+      const r = b.getBoundingClientRect(); if (!r.width || r.bottom < 0 || r.right < 0 || r.top > innerHeight || r.left > innerWidth) continue; const s = b.dataset.s, q = s === 'idle' || s === 'rec' ? 80 : s === 'sleep' ? 125 : 33; ms = Math.min(ms, q);
+      for (const a of b.getAnimations({ subtree: true })) { if (!(a instanceof CSSAnimation)) continue; seen.add(a); const o = this.P.get(a); if (!o) { this.P.set(a, [now, +a.currentTime || 0]); a.pause(); } else a.currentTime = o[1] + now - o[0]; }
+    }
+    for (const a of this.P.keys()) if (!seen.has(a)) this.P.delete(a);
+    clearTimeout(this.T); this.T = setTimeout(() => this.pace(), Math.max(ms, min));
+  },
 };
-Ori.init();
+Ori.init(); if (window.CSSAnimation && !matchMedia('(prefers-reduced-motion: reduce)').matches) addEventListener('DOMContentLoaded', () => Ori.pace());
 {
   /* 眼睛跟著游標；點一下會跳起來 */
   let raf = 0, ev = null; const look = () => { raf = 0; if (Ori.mode !== 'full' || Ori.slow) return; for (const b of document.querySelectorAll('.ori .bird[data-s=idle],.ori .bird[data-s=play]')) { const r = b.getBoundingClientRect(); if (!r.width) continue; const x = ev.clientX - r.left - r.width * .67, y = ev.clientY - r.top - r.height * .48, d = Math.hypot(x, y) || 1, m = Math.min(5, d / 30); b.querySelector('.pu').style.transform = `translate(${(x / d * m - 2).toFixed(1)}px,${(y / d * m).toFixed(1)}px)`; } };

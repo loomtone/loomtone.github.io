@@ -68,7 +68,7 @@ Object.assign(Engine.prototype, {
   /* 發一個音；帶有單音標記時，先放開同一軌還在響的其他單音 */
   play1(tr, s, e, at, off) { if (!e.mo) return s.note(tr, e.p, e.v, at, off); s.mh = (s.mh || []).filter(m => { if (m.mo === e.mo) return true; if (m.off > at) m.h?.release(at); return false; }); const h = s.note(tr, e.p, e.v, at, off); s.mh.push({ mo: e.mo, h, off: off ?? Infinity }); return h; },
   /* 現場彈奏：回傳可放開的把手 */
-  liveNote(tr, s, p, v) {
+  liveNote(tr, s, p, v) { this.eng?.wake?.(); this.wake?.();
     /* 音訊端常比這裡快一小段，排得太近會「遲到」，起音被切掉一角而有喀聲，所以留一點提前量 */
     const now = this.ctx.currentTime + clamp((this.ctx.baseLatency || .006) * .6, .004, .012), spb = 60 / this.bpm, held = [], evs = this.midiFx(tr, s, [{ p, v, s: 0, d: Infinity }], 0, held);
     const hs = evs.map(e => { const at = now + e.s * spb, h = this.play1(tr, s, e, at, e.d < Infinity ? at + Math.max(.02, e.d * spb) : null); return e.d < Infinity ? null : h; });
