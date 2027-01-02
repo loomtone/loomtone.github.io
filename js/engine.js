@@ -367,6 +367,7 @@ class Engine {
     for (const tr of [...P.returns, ...(P.groups || []), P.master]) { const s = this.strips.get(tr.id); if (!s) continue; if (this.src(s.rt) === 'a') this.automate(tr, s, sp, t, spb); else this.autoEnd(tr, s, t); }
     for (const tr of P.tracks) try {   /* 一軌出錯時只有那一軌受影響，其他音軌照常播放 */
       const s = this.strips.get(tr.id), r = s.rt; if (!s) continue;
+      if (r.cur && !r.q && !r.rec && this.listen !== 'arr' && flDue(tr.clips[r.cur.slot], r.cur.start, gb)) { const z = flNext(tr.clips, r.cur.slot, tr.clips[r.cur.slot].fl.a); if (z !== r.cur.slot) r.q = { slot: z, at: gb }; }
       if (r.q && gb >= r.q.at - EPS) {
         const q = r.q; r.q = null;
         if (r.rec) { this.finRec(s, gb); if (q.slot === r.cur?.slot) { this.on('launch'); } }

@@ -68,9 +68,11 @@ const VOC = [
     ['undo', '復原|上一步|取消剛才的動作', '撤销|复原|上一步', 'undo|undo that', '元に戻す|元に戻して|取り消し', '실행 취소|되돌리기|되돌려', 'deshacer'],
     ['redo', '重做|取消復原', '重做|取消撤销', 'redo', 'やり直す|やり直して', '다시 실행', 'rehacer'],
     ['mark', '加上標記|加標記|做標記', '加上标记|加标记|做标记', 'add marker|add a marker|marker', 'マーカーを追加|マーカー', '마커 추가|마커', 'añadir marcador|marcador'],
-    ['arr', '打開編曲|切到編曲|編曲畫面', '打开编曲|切到编曲|编曲画面', 'arrangement|show arrangement|arrangement view', 'アレンジ|アレンジ画面', '편곡|편곡 화면', 'arreglo|ver arreglo'],
+    ['arr', '打開編曲|切到編曲|編曲畫面|編曲', '打开编曲|切到编曲|编曲画面|编曲', 'arrangement|show arrangement|arrangement view', 'アレンジ|アレンジ画面', '편곡|편곡 화면', 'arreglo|ver arreglo'],
     ['ses', '打開片段格子|切到片段格子|片段格子', '打开片段格子|切到片段格子|片段格子', 'session|show session|session view', 'セッション|セッション画面', '세션|세션 화면', 'sesión|ver sesión'],
     ['save', '儲存|儲存專案|存檔', '保存|保存工程|存档', 'save|save project', '保存|保存して', '저장|저장해', 'guardar|guardar proyecto'],
+    ['pick', '第 {n} 個|選第 {n} 個', '第 {n} 个|选第 {n} 个', 'number {n}|option {n}', '{n} 番|{n} 番目', '{n}번', 'número {n}|opción {n}'],
+    ['nopick', '都不是|取消', '都不是|取消', 'none of these|cancel', 'どれでもない|キャンセル', '취소', 'ninguno|cancelar'],
     ['off', '關閉語音控制|停止聽', '关闭语音控制|停止听', 'stop listening|turn off voice control', '音声コントロールを終了|聞くのをやめて', '음성 제어 끄기|그만 들어', 'dejar de escuchar|apagar control por voz'],
   ]],
 ];

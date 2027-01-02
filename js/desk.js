@@ -2,7 +2,7 @@
 'use strict';
 if (window.DESK) {
   /* 語音控制：只比對指令清單，在這台電腦上辨識 */
-  if (DESK.vox) { let cb = () => { }; window.VOX = { kind: 'win', start(l, hands, f) { cb = f; DESK.vox.start(vGram(l), hands); }, stop() { DESK.vox.stop(); } }; DESK.vox.on((k, v) => { if (k === 'maybe') window.__daw?.eng.playing ? cb('hold', v) : cb('text', v); else cb(k, v); }); }
+  if (DESK.vox) { let cb = () => { }; window.VOX = { kind: 'win', start(l, hands, f) { cb = f; DESK.vox.start({ ...vGram(l), ...(Voice.X ? vGram2(l, Voice.X()) : {}) }, hands); }, stop() { DESK.vox.stop(); } }; DESK.vox.on((k, v) => { const q = k === 'textq' || k === 'midq'; if (q) k = k.slice(0, -1); if (k === 'mid') k = window.__daw?.eng.playing && vParse(v[0], LANG, false)?.id !== 'stop' ? 'hold' : 'text'; if (q && k === 'text' && /^(rec|fxdel)$/.test(vHear(v, LANG, Voice.X(), { voice: 1 })?.id)) k = 'ask'; if (k === 'maybe') window.__daw?.eng.playing ? cb('hold', v) : cb('text', v); else cb(k, v); }); }
   const T = {
     zh: ['新版 {} 已經準備好', '重新啟動並更新', '稍後', '軟體版本', '檢查更新', '正在檢查…', '已經是最新版', '正在下載 {}', '無法檢查更新，請確認網路後再試', '錄音中，請先停止錄音再更新', '稍後關閉軟體時會自動安裝'],
     hans: ['新版 {} 已经准备好', '重新启动并更新', '稍后', '软件版本', '检查更新', '正在检查…', '已经是最新版', '正在下载 {}', '无法检查更新，请确认网络后再试', '录音中，请先停止录音再更新', '稍后关闭软件时会自动安装'],
